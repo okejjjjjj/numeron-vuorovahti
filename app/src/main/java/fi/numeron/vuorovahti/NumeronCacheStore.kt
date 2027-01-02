@@ -6,6 +6,8 @@ import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 
 internal object NumeronCacheStore {
@@ -35,6 +37,13 @@ internal object NumeronCacheStore {
     private var cachedStampingModMs: Long = -1L
     @Volatile
     private var cachedStampingState: StampingPageState? = null
+    private const val STAMP_ARCHIVE_FILE_NAME = "vv_stamp_archive.json"
+    private const val MAX_ARCHIVED_STAMP_ROWS = 2500
+    private val stampArchiveLock = Any()
+    @Volatile
+    private var cachedStampArchiveModMs: Long = -1L
+    @Volatile
+    private var cachedStampArchiveRows: List<StampHistoryRow>? = null
     private val deadlinesLock = Any()
     @Volatile
     private var cachedBulletinsModMs: Long = -1L
@@ -56,9 +65,14 @@ internal object NumeronCacheStore {
     fun clearMemoryCaches() {
         cachedStampingState = null
         cachedStampingModMs = -1L
+        synchronized(stampArchiveLock) {
+            cachedStampArchiveRows = null
+            cachedStampArchiveModMs = -1L
+        }
         cachedBulletinsList = null
         cachedBulletinsModMs = -1L
         cachedBulletinsFileLen = -1L
+        cachedNumeronComments = null
         synchronized(deadlinesLock) {
             cachedDeadlinesSource = null
             cachedDeadlinesList = emptyList()
@@ -94,14 +108,42 @@ internal object NumeronCacheStore {
         }
     }
 
+    fun clearAccountDiskCaches(context: Context) {
+        clearLanguageDependentDiskCaches(context)
+        clearStampArchive(context)
+        try {
+            bulletinsCacheFile(context).delete()
+        } catch (_: Exception) {
+        }
+        try {
+            numeronCommentsCacheFile(context).delete()
+        } catch (_: Exception) {
+        }
+    }
+
     private fun writeFileAtomically(file: File, content: String) {
         ShiftDomainUtils.writeFileAtomically(file, content)
     }
 
     private fun stampingCacheFile(context: Context): File = File(context.cacheDir, "vv_stamping_state.json")
 
+    internal fun normalizeStampRowDayTextPure(
+        row: StampHistoryRow,
+        referenceDate: LocalDate = LocalDate.now()
+    ): StampHistoryRow {
+        val dayClean = row.dayText.trim().lowercase()
+        val resolvedDate = when (dayClean) {
+            "tänään", "today", "idag" -> referenceDate
+            "eilen", "yesterday", "igår" -> referenceDate.minusDays(1)
+            else -> return row
+        }
+        return row.copy(dayText = resolvedDate.format(ShiftDomainUtils.FMT_DATE_PADDED))
+    }
+
     fun saveCachedStampingState(context: Context, state: StampingPageState) {
         try {
+            val today = LocalDate.now()
+            val normalizedStamps = state.latestStamps.map { normalizeStampRowDayTextPure(it, today) }
             val root = JSONObject().apply {
                 put("shiftTimes", state.shiftTimes)
                 put("shiftWorkplace", state.shiftWorkplace)
@@ -126,7 +168,7 @@ internal object NumeronCacheStore {
             root.put("reasonCodes", rcArr)
 
             val stArr = JSONArray()
-            for (row in state.latestStamps) {
+            for (row in normalizedStamps) {
                 stArr.put(JSONObject().apply {
                     put("rowId", row.rowId)
                     put("dayText", row.dayText)
@@ -139,9 +181,241 @@ internal object NumeronCacheStore {
             root.put("latestStamps", stArr)
             val file = stampingCacheFile(context)
             writeFileAtomically(file, root.toString())
-            cachedStampingState = state.copy(fromCache = true, verificationToken = "")
+            cachedStampingState = state.copy(
+                latestStamps = normalizedStamps,
+                fromCache = true,
+                verificationToken = ""
+            )
             cachedStampingModMs = file.lastModified()
+            if (!DemoModeHelper.isDemoEnabled(context) && normalizedStamps.isNotEmpty()) {
+                mergeStampRowsIntoArchive(context, normalizedStamps)
+            }
         } catch (_: Exception) {
+        }
+    }
+
+    private fun stampArchiveFile(context: Context): File =
+        File(context.applicationContext.filesDir, STAMP_ARCHIVE_FILE_NAME)
+
+    internal fun mergeStampHistoryRowsPure(
+        existing: List<StampHistoryRow>,
+        incoming: List<StampHistoryRow>,
+        maxRows: Int = MAX_ARCHIVED_STAMP_ROWS,
+        referenceDate: LocalDate = LocalDate.now()
+    ): List<StampHistoryRow> {
+        fun normalizeRow(row: StampHistoryRow): Pair<StampHistoryRow, String>? {
+            val dt = ShiftDomainUtils.parseStampRowDateTime(row, referenceDate) ?: return null
+            val normDay = dt.toLocalDate().format(ShiftDomainUtils.FMT_DATE_PADDED)
+            val normTime = dt.toLocalTime().format(ShiftDomainUtils.FMT_TIME)
+            val norm = row.copy(
+                dayText = normDay,
+                timeText = normTime,
+                directionText = if (row.isIn) "IN" else "OUT"
+            )
+            val sortKey = dt.toString()
+            return norm to sortKey
+        }
+
+        val byKey = LinkedHashMap<String, Pair<StampHistoryRow, String>>(existing.size + incoming.size)
+        val idToKey = HashMap<String, String>()
+
+        fun upsert(row: StampHistoryRow) {
+            val (norm, sortKey) = normalizeRow(row) ?: return
+            val cleanId = norm.rowId.trim().takeIf { it.isNotEmpty() && it != "0" }
+            val contentKey = "${norm.dayText}|${norm.timeText}|${norm.isIn}"
+            val key = if (cleanId != null) {
+                idToKey[cleanId]?.let { prevKey ->
+                    if (prevKey != "id:$cleanId") byKey.remove(prevKey)
+                }
+                byKey.remove("dt:$contentKey")
+                idToKey[cleanId] = "id:$cleanId"
+                "id:$cleanId"
+            } else {
+                val dupByContent = byKey.entries.firstOrNull { (_, pair) ->
+                    val r = pair.first
+                    r.dayText == norm.dayText && r.timeText == norm.timeText && r.isIn == norm.isIn
+                }?.key
+                dupByContent ?: "dt:$contentKey"
+            }
+            byKey[key] = norm to sortKey
+        }
+
+        for (r in existing) upsert(r)
+        for (r in incoming) upsert(r)
+
+        return byKey.values
+            .sortedByDescending { it.second }
+            .take(maxRows.coerceAtLeast(1))
+            .map { it.first }
+    }
+
+    fun loadArchivedStampRows(context: Context): List<StampHistoryRow> {
+        return synchronized(stampArchiveLock) {
+            try {
+                val file = stampArchiveFile(context)
+                if (!file.exists()) {
+                    cachedStampArchiveRows = emptyList()
+                    cachedStampArchiveModMs = -1L
+                    return@synchronized emptyList()
+                }
+                val modMs = file.lastModified()
+                val mem = cachedStampArchiveRows
+                if (mem != null && modMs == cachedStampArchiveModMs && modMs > 0L) {
+                    return@synchronized mem
+                }
+                val root = JSONObject(file.readText(Charsets.UTF_8))
+                val arr = root.optJSONArray("stamps") ?: return@synchronized emptyList()
+                val out = ArrayList<StampHistoryRow>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val dayText = o.optString("d", "")
+                    val timeText = o.optString("t", "")
+                    if (dayText.isBlank() || timeText.isBlank()) continue
+                    val isIn = o.optBoolean("in", false)
+                    out.add(
+                        StampHistoryRow(
+                            rowId = o.optString("id", ""),
+                            dayText = dayText,
+                            timeText = timeText,
+                            directionText = if (isIn) "IN" else "OUT",
+                            isIn = isIn,
+                            typeText = o.optString("tp", "")
+                        )
+                    )
+                }
+                cachedStampArchiveRows = out
+                cachedStampArchiveModMs = modMs
+                out
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
+
+    private fun writeStampArchiveLocked(context: Context, rows: List<StampHistoryRow>) {
+        val arr = JSONArray()
+        for (r in rows) {
+            arr.put(JSONObject().apply {
+                if (r.rowId.isNotBlank()) put("id", r.rowId)
+                put("d", r.dayText)
+                put("t", r.timeText)
+                put("in", r.isIn)
+                if (r.typeText.isNotBlank()) put("tp", r.typeText)
+            })
+        }
+        val root = JSONObject().apply {
+            put("version", 1)
+            put("stamps", arr)
+        }
+        val file = stampArchiveFile(context)
+        writeFileAtomically(file, root.toString())
+        cachedStampArchiveRows = rows
+        cachedStampArchiveModMs = file.lastModified()
+    }
+
+    fun mergeStampRowsIntoArchive(context: Context, incomingRows: List<StampHistoryRow>) {
+        if (incomingRows.isEmpty()) return
+        synchronized(stampArchiveLock) {
+            try {
+                val existing = loadArchivedStampRows(context)
+                val merged = mergeStampHistoryRowsPure(existing, incomingRows)
+                if (merged == existing) return
+                writeStampArchiveLocked(context, merged)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun removeStampFromArchive(context: Context, stampId: Long) {
+        if (stampId <= 0L) return
+        val targetId = stampId.toString()
+        synchronized(stampArchiveLock) {
+            try {
+                val existing = loadArchivedStampRows(context)
+                if (existing.isEmpty()) return
+                val filtered = existing.filterNot { it.rowId.trim() == targetId }
+                if (filtered.size == existing.size) return
+                writeStampArchiveLocked(context, filtered)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun loadStampHistoryForAccuracy(context: Context): List<StampHistoryRow> {
+        val archived = loadArchivedStampRows(context)
+        val latest = loadCachedStampingState(context)?.latestStamps.orEmpty()
+        if (latest.isEmpty()) return archived
+        val savedAtMs = getStampingCacheSavedAtMs(context)
+        val refDate = if (savedAtMs > 0L) {
+            Instant.ofEpochMilli(savedAtMs).atZone(ZoneId.systemDefault()).toLocalDate()
+        } else {
+            LocalDate.now()
+        }
+        return mergeStampHistoryRowsPure(archived, latest, referenceDate = refDate)
+    }
+
+    fun exportStampArchiveJson(context: Context): JSONObject {
+        val rows = loadArchivedStampRows(context)
+        val arr = JSONArray()
+        for (r in rows) {
+            arr.put(JSONObject().apply {
+                if (r.rowId.isNotBlank()) put("id", r.rowId)
+                put("d", r.dayText)
+                put("t", r.timeText)
+                put("in", r.isIn)
+                if (r.typeText.isNotBlank()) put("tp", r.typeText)
+            })
+        }
+        return JSONObject().apply {
+            put("version", 1)
+            put("stamps", arr)
+        }
+    }
+
+    fun importStampArchiveJson(context: Context, root: JSONObject?): Int {
+        if (root == null) return 0
+        val arr = root.optJSONArray("stamps") ?: return 0
+        val incoming = ArrayList<StampHistoryRow>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val dayText = o.optString("d", "")
+            val timeText = o.optString("t", "")
+            if (dayText.isBlank() || timeText.isBlank()) continue
+            val isIn = o.optBoolean("in", false)
+            incoming.add(
+                StampHistoryRow(
+                    rowId = o.optString("id", ""),
+                    dayText = dayText,
+                    timeText = timeText,
+                    directionText = if (isIn) "IN" else "OUT",
+                    isIn = isIn,
+                    typeText = o.optString("tp", "")
+                )
+            )
+        }
+        if (incoming.isEmpty()) return 0
+        return synchronized(stampArchiveLock) {
+            try {
+                val existing = loadArchivedStampRows(context)
+                val merged = mergeStampHistoryRowsPure(existing, incoming)
+                if (merged != existing) {
+                    writeStampArchiveLocked(context, merged)
+                }
+                incoming.size
+            } catch (_: Exception) {
+                0
+            }
+        }
+    }
+
+    fun clearStampArchive(context: Context) {
+        synchronized(stampArchiveLock) {
+            cachedStampArchiveRows = null
+            cachedStampArchiveModMs = -1L
+            try {
+                stampArchiveFile(context).delete()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -169,21 +443,26 @@ internal object NumeronCacheStore {
                 }
             }
 
+            val savedAtMs = root.optLong("savedAt", 0L).takeIf { it > 0L } ?: modMs
+            val cacheRefDate = if (savedAtMs > 0L) {
+                Instant.ofEpochMilli(savedAtMs).atZone(ZoneId.systemDefault()).toLocalDate()
+            } else {
+                LocalDate.now()
+            }
             val stamps = mutableListOf<StampHistoryRow>()
             val stArr = root.optJSONArray("latestStamps")
             if (stArr != null) {
                 for (i in 0 until stArr.length()) {
                     val o = stArr.optJSONObject(i) ?: continue
-                    stamps.add(
-                        StampHistoryRow(
-                            rowId = o.optString("rowId", ""),
-                            dayText = o.optString("dayText", ""),
-                            timeText = o.optString("timeText", ""),
-                            directionText = o.optString("directionText", ""),
-                            isIn = o.optBoolean("isIn", false),
-                            typeText = o.optString("typeText", "")
-                        )
+                    val rawRow = StampHistoryRow(
+                        rowId = o.optString("rowId", ""),
+                        dayText = o.optString("dayText", ""),
+                        timeText = o.optString("timeText", ""),
+                        directionText = o.optString("directionText", ""),
+                        isIn = o.optBoolean("isIn", false),
+                        typeText = o.optString("typeText", "")
                     )
+                    stamps.add(normalizeStampRowDayTextPure(rawRow, cacheRefDate))
                 }
             }
 
@@ -651,16 +930,36 @@ internal object NumeronCacheStore {
             }
             if (changed) {
                 writeFileAtomically(file, root.toString())
+                cachedNumeronComments = null
             }
         } catch (_: Exception) {
         }
+    }
+
+    @Volatile
+    private var cachedNumeronComments: Pair<Long, Map<LocalDate, List<String>>>? = null
+
+    fun getMemoryCachedNumeronComments(context: Context): Map<LocalDate, List<String>>? {
+        if (DemoModeHelper.isDemoEnabled(context)) return emptyMap()
+        return cachedNumeronComments?.second
+    }
+
+    fun preloadNumeronComments(context: Context) {
+        loadNumeronComments(context)
     }
 
     fun loadNumeronComments(context: Context): Map<LocalDate, List<String>> {
         if (DemoModeHelper.isDemoEnabled(context)) return emptyMap()
         return try {
             val file = numeronCommentsCacheFile(context)
-            if (!file.exists()) return emptyMap()
+            if (!file.exists()) {
+                cachedNumeronComments = null
+                return emptyMap()
+            }
+            val lm = file.lastModified()
+            cachedNumeronComments?.let { (cachedLm, cachedMap) ->
+                if (cachedLm == lm) return cachedMap
+            }
             val root = JSONObject(file.readText(Charsets.UTF_8))
             val out = LinkedHashMap<LocalDate, List<String>>()
             val keys = root.keys()
@@ -675,6 +974,7 @@ internal object NumeronCacheStore {
                 }
                 if (list.isNotEmpty()) out[d] = list
             }
+            cachedNumeronComments = lm to out
             out
         } catch (_: Exception) {
             emptyMap()
@@ -706,6 +1006,7 @@ internal object NumeronCacheStore {
             }
             if (changed) {
                 writeFileAtomically(file, root.toString())
+                cachedNumeronComments = null
             }
         } catch (_: Exception) {
         }

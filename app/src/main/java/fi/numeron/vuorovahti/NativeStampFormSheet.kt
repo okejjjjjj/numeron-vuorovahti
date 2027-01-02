@@ -21,7 +21,6 @@ import fi.numeron.vuorovahti.NativeStampView.Companion.FMT_TIME
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
-import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
@@ -373,6 +372,10 @@ internal fun NativeStampView.showStampFormSheet(
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
                 )
             }
+            rcRoot.addView(
+                UiStyleHelper.createSheetCloseButton(context, rcDialog, labelRes = R.string.ui_10cb154e),
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(40))
+            )
             rcDialog.show()
         }
 
@@ -393,7 +396,7 @@ internal fun NativeStampView.showStampFormSheet(
             alpha = if (panelState.isDateLocked) 0.65f else 1f
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
-                DatePickerDialog(
+                UiStyleHelper.createDatePickerDialog(
                     context, UiStyleHelper.pickerDialogTheme(context),
                     { _, y, m, d ->
                         selectedDate = LocalDate.of(y, m + 1, d)

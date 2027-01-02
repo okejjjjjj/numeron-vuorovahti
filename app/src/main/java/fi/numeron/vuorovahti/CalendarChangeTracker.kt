@@ -1,7 +1,6 @@
 package fi.numeron.vuorovahti
 
 import android.app.Activity
-import android.app.DatePickerDialog
 import android.app.Dialog
 import android.app.TimePickerDialog
 import android.content.ContentUris
@@ -21,7 +20,9 @@ import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
@@ -100,6 +101,14 @@ data class CalendarChangeItem(
     }
 }
 
+internal data class OpenCalendarChangeIndicators(
+    val modifiedDates: Set<LocalDate> = emptySet(),
+    val addedDates: Set<LocalDate> = emptySet(),
+    val removedByDate: Map<LocalDate, Pair<String, String>> = emptyMap(),
+    val modifiedPrevTimesByDate: Map<LocalDate, Pair<String, String>> = emptyMap(),
+    val relatedMoveDates: Map<LocalDate, LocalDate> = emptyMap()
+)
+
 object CalendarChangeTracker {
 
     private const val KEY_CHANGES = "last_calendar_changes"
@@ -136,6 +145,101 @@ object CalendarChangeTracker {
 
     fun preload(context: Context) {
         getLastChanges(context.applicationContext)
+    }
+
+    internal fun getOpenChangeIndicators(context: Context): OpenCalendarChangeIndicators =
+        buildOpenChangeIndicatorsPure(getLastChanges(context))
+
+    internal fun buildOpenChangeIndicatorsPure(
+        changes: List<CalendarChangeItem>,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): OpenCalendarChangeIndicators {
+        if (changes.isEmpty()) return OpenCalendarChangeIndicators()
+        val modified = LinkedHashSet<LocalDate>()
+        val added = LinkedHashSet<LocalDate>()
+        val removed = LinkedHashMap<LocalDate, Pair<String, String>>()
+        val modifiedPrevTimes = LinkedHashMap<LocalDate, Pair<String, String>>()
+        val addedDurByDate = LinkedHashMap<LocalDate, Triple<String, String, Int>>()
+        val removedDurByDate = LinkedHashMap<LocalDate, Triple<String, String, Int>>()
+        val timeFmt = ShiftDomainUtils.FMT_TIME_H_MM
+
+        for (ch in changes) {
+            if (ch.isAllDay) continue
+            val sDt = Instant.ofEpochMilli(ch.startMs).atZone(zone).toLocalDateTime()
+            val eDt = Instant.ofEpochMilli(ch.endMs).atZone(zone).toLocalDateTime()
+            val d = sDt.toLocalDate()
+            val sTxt = sDt.toLocalTime().format(timeFmt)
+            val eTxt = eDt.toLocalTime().format(timeFmt)
+            val durMins = Duration.between(sDt, eDt).toMinutes().toInt().coerceAtLeast(0)
+            when (ch.type) {
+                ChangeType.MODIFIED -> {
+                    modified.add(d)
+                    val ps = ch.prevStartMs
+                    val pe = ch.prevEndMs
+                    if (ps != null && pe != null && ps > 0L && pe > 0L) {
+                        val pStart = Instant.ofEpochMilli(ps).atZone(zone).toLocalTime().format(timeFmt)
+                        val pEnd = Instant.ofEpochMilli(pe).atZone(zone).toLocalTime().format(timeFmt)
+                        modifiedPrevTimes[d] = pStart to pEnd
+                    }
+                }
+                ChangeType.ADDED -> {
+                    added.add(d)
+                    addedDurByDate[d] = Triple(sTxt, eTxt, durMins)
+                }
+                ChangeType.REMOVED -> {
+                    val ps = ch.prevStartMs?.takeIf { it > 0L } ?: ch.startMs
+                    val pe = ch.prevEndMs?.takeIf { it > 0L } ?: ch.endMs
+                    val pStartDt = Instant.ofEpochMilli(ps).atZone(zone).toLocalDateTime()
+                    val pEndDt = Instant.ofEpochMilli(pe).atZone(zone).toLocalDateTime()
+                    val pDate = pStartDt.toLocalDate()
+                    val pStartTxt = pStartDt.toLocalTime().format(timeFmt)
+                    val pEndTxt = pEndDt.toLocalTime().format(timeFmt)
+                    val pDur = Duration.between(pStartDt, pEndDt).toMinutes().toInt().coerceAtLeast(0)
+                    removed[pDate] = pStartTxt to pEndTxt
+                    removedDurByDate[pDate] = Triple(pStartTxt, pEndTxt, pDur)
+                }
+            }
+        }
+
+        val related = LinkedHashMap<LocalDate, LocalDate>()
+        if (removedDurByDate.isNotEmpty() && addedDurByDate.isNotEmpty()) {
+            data class MoveCand(val rDate: LocalDate, val aDate: LocalDate, val prio: Int, val dist: Long)
+            val cands = mutableListOf<MoveCand>()
+            for ((rDate, rInfo) in removedDurByDate) {
+                for ((aDate, aInfo) in addedDurByDate) {
+                    if (rDate == aDate) continue
+                    val dist = abs(ChronoUnit.DAYS.between(rDate, aDate))
+                    if (dist > 21L) continue
+                    val exactTimes = rInfo.first == aInfo.first && rInfo.second == aInfo.second
+                    val sameDur = abs(rInfo.third - aInfo.third) <= 15
+                    val prio = when {
+                        exactTimes -> 0
+                        sameDur && dist <= 7L -> 1
+                        removedDurByDate.size == 1 && addedDurByDate.size == 1 -> 2
+                        else -> continue
+                    }
+                    cands.add(MoveCand(rDate, aDate, prio, dist))
+                }
+            }
+            cands.sortWith(compareBy<MoveCand> { it.prio }.thenBy { it.dist })
+            val usedR = HashSet<LocalDate>()
+            val usedA = HashSet<LocalDate>()
+            for (c in cands) {
+                if (c.rDate in usedR || c.aDate in usedA) continue
+                related[c.rDate] = c.aDate
+                related[c.aDate] = c.rDate
+                usedR.add(c.rDate)
+                usedA.add(c.aDate)
+            }
+        }
+
+        return OpenCalendarChangeIndicators(
+            modifiedDates = modified,
+            addedDates = added,
+            removedByDate = removed,
+            modifiedPrevTimesByDate = modifiedPrevTimes,
+            relatedMoveDates = related
+        )
     }
 
     fun saveChanges(context: Context, changes: List<CalendarChangeItem>) = synchronized(trackerLock) {
@@ -1023,7 +1127,7 @@ object CalendarChangeTracker {
         }
 
         btnStartDate.setOnClickListener {
-            DatePickerDialog(context, UiStyleHelper.pickerDialogTheme(context), { _, y, m, d ->
+            UiStyleHelper.createDatePickerDialog(context, UiStyleHelper.pickerDialogTheme(context), { _, y, m, d ->
                 selectedStart = selectedStart.withYear(y).withMonth(m + 1).withDayOfMonth(d)
                 btnStartDate.text = "$lblStartDate: ${selectedStart.format(FMT_DATE)}"
             }, selectedStart.year, selectedStart.monthValue - 1, selectedStart.dayOfMonth).show()
@@ -1037,7 +1141,7 @@ object CalendarChangeTracker {
         }
 
         btnEndDate.setOnClickListener {
-            DatePickerDialog(context, UiStyleHelper.pickerDialogTheme(context), { _, y, m, d ->
+            UiStyleHelper.createDatePickerDialog(context, UiStyleHelper.pickerDialogTheme(context), { _, y, m, d ->
                 selectedEnd = selectedEnd.withYear(y).withMonth(m + 1).withDayOfMonth(d)
                 btnEndDate.text = "$lblEndDate: ${selectedEnd.format(FMT_DATE)}"
             }, selectedEnd.year, selectedEnd.monthValue - 1, selectedEnd.dayOfMonth).show()

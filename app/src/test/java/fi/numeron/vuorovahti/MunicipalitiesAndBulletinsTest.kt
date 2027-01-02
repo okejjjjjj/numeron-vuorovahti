@@ -214,4 +214,45 @@ class MunicipalitiesAndBulletinsTest {
         assertTrue(AppAnnouncementsHelper.shouldShowShareFriendTip(isDemo = false, realDays = 21L, activeDays = 5, alreadyShared = false))
         assertTrue(AppAnnouncementsHelper.shouldShowShareFriendTip(isDemo = false, realDays = 60L, activeDays = 12, alreadyShared = false))
     }
+
+    @Test
+    fun appAnnouncements_conditionalTipsRespectUserStateAndDataDepth() {
+        // Past fetch tip stays hidden if already fetched or dismissed as new employee
+        assertFalse(AppAnnouncementsHelper.shouldShowPastFetchTip(false, false, 5L, 2, pastAlreadyFetched = true, careerPromptDismissed = false))
+        assertFalse(AppAnnouncementsHelper.shouldShowPastFetchTip(false, false, 5L, 2, pastAlreadyFetched = false, careerPromptDismissed = true))
+        assertFalse(AppAnnouncementsHelper.shouldShowPastFetchTip(false, false, 2L, 2, pastAlreadyFetched = false, careerPromptDismissed = false))
+        assertTrue(AppAnnouncementsHelper.shouldShowPastFetchTip(false, false, 3L, 2, pastAlreadyFetched = false, careerPromptDismissed = false))
+
+        // Widgets tip triggers on day 4+ whenever user has no home-screen widget yet
+        assertFalse(AppAnnouncementsHelper.shouldShowWidgetsTip(false, 3L, hasAnyWidget = false))
+        assertFalse(AppAnnouncementsHelper.shouldShowWidgetsTip(false, 10L, hasAnyWidget = true))
+        assertFalse(AppAnnouncementsHelper.shouldShowWidgetsTip(true, 10L, hasAnyWidget = false))
+        assertTrue(AppAnnouncementsHelper.shouldShowWidgetsTip(false, 4L, hasAnyWidget = false))
+
+        // Tax card reminder covers both December (next year) and January (current year)
+        assertEquals(2027, AppAnnouncementsHelper.resolveTaxCardReminderTargetYearPure(LocalDate.of(2026, 12, 15), false, true, setOf(2026)))
+        assertEquals(2027, AppAnnouncementsHelper.resolveTaxCardReminderTargetYearPure(LocalDate.of(2027, 1, 5), false, true, setOf(2026)))
+        assertNull(AppAnnouncementsHelper.resolveTaxCardReminderTargetYearPure(LocalDate.of(2027, 1, 5), false, true, setOf(2026, 2027)))
+        assertNull(AppAnnouncementsHelper.resolveTaxCardReminderTargetYearPure(LocalDate.of(2027, 2, 1), false, true, setOf(2026)))
+
+        // Empty JSON shells do not count as custom local data
+        assertFalse(AppAnnouncementsHelper.hasNonEmptyJsonContent(null))
+        assertFalse(AppAnnouncementsHelper.hasNonEmptyJsonContent("  "))
+        assertFalse(AppAnnouncementsHelper.hasNonEmptyJsonContent("{}"))
+        assertFalse(AppAnnouncementsHelper.hasNonEmptyJsonContent("[]"))
+        assertTrue(AppAnnouncementsHelper.hasNonEmptyJsonContent("{\"Osasto A\": 12.5}"))
+
+        // Backup tip triggers on day 30+ or day 7+ with >= 6 months / custom data, never after export
+        assertFalse(AppAnnouncementsHelper.shouldShowBackupTip(false, 3L, alreadyExported = false, pastCachedMonths = 12, hasCustomData = true))
+        assertFalse(AppAnnouncementsHelper.shouldShowBackupTip(false, 45L, alreadyExported = true, pastCachedMonths = 24, hasCustomData = true))
+        assertTrue(AppAnnouncementsHelper.shouldShowBackupTip(false, 7L, alreadyExported = false, pastCachedMonths = 6, hasCustomData = false))
+        assertTrue(AppAnnouncementsHelper.shouldShowBackupTip(false, 7L, alreadyExported = false, pastCachedMonths = 1, hasCustomData = true))
+        assertTrue(AppAnnouncementsHelper.shouldShowBackupTip(false, 30L, alreadyExported = false, pastCachedMonths = 1, hasCustomData = false))
+
+        // Career summary is only mentioned in tools tip when >= 12 months of history exist (or demo)
+        assertFalse(AppAnnouncementsHelper.shouldMentionCareerSummaryInToolsTip(isDemo = false, totalCachedMonths = 0))
+        assertFalse(AppAnnouncementsHelper.shouldMentionCareerSummaryInToolsTip(isDemo = false, totalCachedMonths = 11))
+        assertTrue(AppAnnouncementsHelper.shouldMentionCareerSummaryInToolsTip(isDemo = false, totalCachedMonths = 12))
+        assertTrue(AppAnnouncementsHelper.shouldMentionCareerSummaryInToolsTip(isDemo = true, totalCachedMonths = 0))
+    }
 }

@@ -108,11 +108,15 @@ internal object SettingsNotifTabBuilder {
 
         var btnLivePillPermCta: Button? = null
         val updateLivePillPermCtaVisibility: (Boolean) -> Unit = { checked ->
-            btnLivePillPermCta?.visibility = if (
+            val nextLivePermVis = if (
                 Build.VERSION.SDK_INT >= 36 &&
                 checked &&
                 !ShiftReminderReceiver.canPostPromotedNotifications(context)
             ) View.VISIBLE else View.GONE
+            if (btnLivePillPermCta != null && btnLivePillPermCta?.visibility != nextLivePermVis) {
+                UiStyleHelper.beginSmoothLayoutTransition(livePillContainer, 145L)
+                btnLivePillPermCta?.visibility = nextLivePermVis
+            }
         }
         val switchLivePill = if (livePillContainer != null) {
             ui.createToggleRow(

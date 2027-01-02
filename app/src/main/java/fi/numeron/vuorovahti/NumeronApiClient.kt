@@ -6,10 +6,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.jsoup.Jsoup
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.time.DayOfWeek
@@ -24,6 +24,7 @@ object NumeronApiClient {
 
     private const val STAMP_PANEL_TEMPLATE_CACHE_FILE = "vv_stamp_forgotten_template.json"
     private const val STAMP_TOKEN_TTL_MS = 5L * 60_000L
+    private const val QUICK_STAMP_FAST_TOKEN_TTL_MS = 3L * 60_000L
     private const val STAMP_EDIT_PANEL_TTL_MS = 2L * 60_000L
     private const val STAMP_REASON_CODES_TTL_MS = 2L * 60_000L
     private const val STAMP_PREFETCH_COOLDOWN_MS = 10L * 60_000L
@@ -40,6 +41,7 @@ object NumeronApiClient {
     private var cachedStampValidateUrl: String = "/WorktimeStamping/ValidateStampSave"
     private var cachedStampSaveUrl: String = "/WorktimeStamping/SaveStamp"
     private var cachedStampTokenFetchedAtMs: Long = 0L
+    private var cachedStampSnapshot: StampingPageState? = null
     private var cachedForgottenTemplate: StampEditPanelState? = null
     private var cachedForgottenFetchedAtMs: Long = 0L
     private var lastForgottenPrefetchMs: Long = 0L
@@ -60,6 +62,7 @@ object NumeronApiClient {
             cachedStampValidateUrl = "/WorktimeStamping/ValidateStampSave"
             cachedStampSaveUrl = "/WorktimeStamping/SaveStamp"
             cachedStampTokenFetchedAtMs = 0L
+            cachedStampSnapshot = null
             cachedForgottenTemplate = null
             cachedForgottenFetchedAtMs = 0L
             lastForgottenPrefetchMs = 0L
@@ -105,7 +108,27 @@ object NumeronApiClient {
             cachedStampToken = state.verificationToken
             cachedStampValidateUrl = state.validateStampSaveUrl.ifBlank { "/WorktimeStamping/ValidateStampSave" }
             cachedStampSaveUrl = state.saveStampUrl.ifBlank { "/WorktimeStamping/SaveStamp" }
+            cachedStampSnapshot = state.copy(fromCache = false)
             cachedStampTokenFetchedAtMs = System.currentTimeMillis()
+        }
+    }
+
+    private fun getFreshStampingSnapshotForQuickStamp(
+        baseUrl: String,
+        expectedDirection: String
+    ): StampingPageState? {
+        return synchronized(stampPanelCacheLock) {
+            val snap = cachedStampSnapshot ?: return@synchronized null
+            val now = System.currentTimeMillis()
+            if (cachedStampBaseUrl == baseUrl &&
+                snap.verificationToken.isNotBlank() &&
+                snap.nextDirection.equals(expectedDirection, ignoreCase = true) &&
+                (now - cachedStampTokenFetchedAtMs) <= QUICK_STAMP_FAST_TOKEN_TTL_MS
+            ) {
+                snap
+            } else {
+                null
+            }
         }
     }
 
@@ -358,12 +381,12 @@ object NumeronApiClient {
         val nowMs = System.currentTimeMillis()
         val serverExpiryMs = prefs.getLong(PrefKeys.SERVER_SESSION_EXPIRY_MS, 0L)
         if (serverExpiryMs > 0L) {
-            val bufferMs = if (isAutoStamping) 15L * 60_000L else 10L * 60_000L
+            val bufferMs = if (isAutoStamping) 5L * 60_000L else 10L * 60_000L
             return nowMs < (serverExpiryMs - bufferMs)
         }
 
         val lastSessionMs = prefs.getLong(PrefKeys.LAST_VALID_SESSION_MS, 0L)
-        val maxAgeMs = if (isAutoStamping) 10L * 60_000L else 4L * 60L * 60_000L
+        val maxAgeMs = if (isAutoStamping) 60L * 60_000L else 4L * 60L * 60_000L
         return lastSessionMs > 0L && (nowMs - lastSessionMs) <= maxAgeMs
     }
 
@@ -395,53 +418,39 @@ object NumeronApiClient {
             val cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
             if (cookies.isNullOrBlank()) return null
 
-            val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                requestMethod = method
-                instanceFollowRedirects = false
-                setRequestProperty("Cookie", cookies)
-                setRequestProperty("Accept", accept)
-                setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                setRequestProperty("Referer", resolveAbsoluteUrl(baseUrl, refererPath))
-                setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)
-                setRequestProperty(
+            val reqBuilder = Request.Builder()
+                .url(urlString)
+                .header("Cookie", cookies)
+                .header("Accept", accept)
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Referer", resolveAbsoluteUrl(baseUrl, refererPath))
+                .header("User-Agent", ShiftDomainUtils.MOBILE_UA)
+                .header(
                     "Accept-Language",
                     if (DemoModeHelper.isEnglish(context)) "en-US,en;q=0.9" else "fi-FI,fi;q=0.9"
                 )
-                connectTimeout = 15_000
-                readTimeout = 15_000
 
-                if (method == "POST" && body != null) {
-                    val origin = try {
-                        val u = URL(baseUrl)
-                        val portPart = if (u.port > 0 && u.port != u.defaultPort) ":${u.port}" else ""
-                        "${u.protocol}://${u.host}$portPart"
-                    } catch (_: Exception) {
-                        baseUrl.trimEnd('/')
-                    }
-                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                    setRequestProperty("Origin", origin)
-                    doOutput = true
+            if (method == "POST" && body != null) {
+                val origin = try {
+                    val u = URL(baseUrl)
+                    val portPart = if (u.port > 0 && u.port != u.defaultPort) ":${u.port}" else ""
+                    "${u.protocol}://${u.host}$portPart"
+                } catch (_: Exception) {
+                    baseUrl.trimEnd('/')
                 }
+                reqBuilder.header("Origin", origin)
+                reqBuilder.post(body.toRequestBody(AppCoroutines.FORM_MEDIA_TYPE))
+            } else {
+                reqBuilder.get()
             }
 
-            AppCoroutines.withCancellableHttp(conn, parentJob) { activeConn ->
-                if (method == "POST" && body != null) {
-                    OutputStreamWriter(activeConn.outputStream, Charsets.UTF_8).use { writer ->
-                        writer.write(body)
-                        writer.flush()
-                    }
-                }
-
-                val code = activeConn.responseCode
-                val location = activeConn.getHeaderField("Location").orEmpty()
-                val stream = if (code in 200..299) activeConn.inputStream else activeConn.errorStream
-                val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            AppCoroutines.executeCancellableCall(reqBuilder.build(), parentJob) { resp ->
+                val code = resp.code
+                val location = resp.header("Location").orEmpty()
+                val text = resp.body?.string().orEmpty()
 
                 // Päivitetään mahdolliset Set-Cookie-otsikot natiiviin SessionCookieStoreen (myös GET-pyynnöistä)
-                val setCookies = activeConn.headerFields
-                    .filterKeys { it != null && it.equals("Set-Cookie", ignoreCase = true) }
-                    .values
-                    .flatten()
+                val setCookies = resp.headers("Set-Cookie")
                 if (setCookies.isNotEmpty()) {
                     SessionCookieStore.mergeFromSetCookieHeaders(context, baseUrl, setCookies)
                 }
@@ -528,7 +537,6 @@ object NumeronApiClient {
         val url = "$baseUrl/WorktimeStamping"
         val html = BackgroundAuthHelper.fetchAuthenticatedPages(context, listOf(url))?.firstOrNull()
             ?: return@withContext null
-        extractAndSaveMaxSessionTime(context, html)
         val parsed = parseStampingHtml(html) ?: return@withContext null
         recordFreshStampingToken(baseUrl, parsed)
         NumeronCacheStore.saveCachedStampingState(context, parsed)
@@ -562,6 +570,7 @@ object NumeronApiClient {
         reasonCodeId: Int? = null,
         comment: String = "",
         expectedDirection: String? = null,
+        deferHistoryRefresh: Boolean = false,
         onStatusUpdate: ((String) -> Unit)? = null
     ): StampSubmitResult = withContext(Dispatchers.IO) {
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
@@ -576,9 +585,19 @@ object NumeronApiClient {
             )
         }
 
-        // Haetaan tuore tila jos sitä ei ole tai token puuttuu tai kyse on automaattileimauksesta
+        // Hyödynnetään tuoretta esilämmitettyä tilannevedosta (esim. muistutuksen hakemaa) pikaleimauksessa
         var state = currentState
-        if (state == null || state.verificationToken.isBlank() || state.fromCache || expectedDirection != null) {
+        var usedFastCachedState = false
+        if (state == null && expectedDirection != null) {
+            val fastSnap = getFreshStampingSnapshotForQuickStamp(baseUrl, expectedDirection)
+            if (fastSnap != null && isSessionLikelyValid(context, baseUrl, isAutoStamping = true)) {
+                state = fastSnap
+                usedFastCachedState = true
+            }
+        }
+
+        // Haetaan tuore tila jos sitä ei ole tai token puuttuu tai kyse on automaattileimauksesta ilman tuoretta vedosta
+        if (!usedFastCachedState && (state == null || state.verificationToken.isBlank() || state.fromCache || expectedDirection != null)) {
             if (!isSessionLikelyValid(context, baseUrl, isAutoStamping = expectedDirection != null)) {
                 onStatusUpdate?.invoke(DemoModeHelper.str(context, R.string.ui_8254aae7))
                 BackgroundAuthHelper.ensureAuthenticatedSession(context)
@@ -604,17 +623,23 @@ object NumeronApiClient {
             return@withContext StampSubmitResult.AlreadyInDirection(state.nextDirection)
         }
 
-        val eventType = state.nextDirection
-        val effectiveReasonCode = reasonCodeId ?: state.defaultReasonCode
-        val validateUrl = resolveAbsoluteUrl(baseUrl, state.validateStampSaveUrl)
-        val saveUrl = resolveAbsoluteUrl(baseUrl, state.saveStampUrl)
-
-        suspend fun attemptValidateAndSave(activeState: StampingPageState): Pair<StampSubmitResult?, Boolean> {
+        suspend fun attemptValidateAndSave(
+            activeState: StampingPageState,
+            allowStaleFallback: Boolean
+        ): Pair<StampSubmitResult?, Boolean> {
+            val eventType = activeState.nextDirection
+            val effectiveReasonCode = reasonCodeId ?: activeState.defaultReasonCode
+            val validateUrl = resolveAbsoluteUrl(baseUrl, activeState.validateStampSaveUrl)
+            val saveUrl = resolveAbsoluteUrl(baseUrl, activeState.saveStampUrl)
             val token = activeState.verificationToken
             if (token.isBlank()) {
-                return StampSubmitResult.Failed(
-                    DemoModeHelper.str(context, R.string.stamp_err_token_missing)
-                ) to false
+                return if (allowStaleFallback) {
+                    null to true
+                } else {
+                    StampSubmitResult.Failed(
+                        DemoModeHelper.str(context, R.string.stamp_err_token_missing)
+                    ) to false
+                }
             }
 
             // 1. ValidateStampSave (sama kutsu kuin jsWorktimeStampingissa)
@@ -639,6 +664,7 @@ object NumeronApiClient {
                 return null to true
             }
             if (valResp == null || valResp.statusCode != 200) {
+                if (allowStaleFallback) return null to true
                 return StampSubmitResult.Failed(
                     DemoModeHelper.str(context, R.string.stamp_err_validate_failed)
                 ) to false
@@ -649,6 +675,7 @@ object NumeronApiClient {
                 try {
                     val obj = JSONObject(trimmedVal)
                     if (obj.has("success") && !obj.optBoolean("success", true)) {
+                        if (allowStaleFallback) return null to true
                         val msg = optCleanString(obj, "message")
                             .ifEmpty { DemoModeHelper.str(context, R.string.stamp_err_not_allowed) }
                         return StampSubmitResult.ValidationRejected(msg) to false
@@ -690,6 +717,41 @@ object NumeronApiClient {
             val controls = parseBottomContainerFragment(saveResp.body)
             val confirmedByFlip = controls != null && controls.nextDirection.equals(oppositeDir, ignoreCase = true)
 
+            // Pikaleimauksessa kuittaus annetaan heti suunnan vaihduttua ja historiarivit päivitetään taustalla
+            if (confirmedByFlip && deferHistoryRefresh) {
+                val mergedFast = activeState.copy(
+                    nextDirection = controls?.nextDirection ?: oppositeDir,
+                    punchButtonText = controls?.punchButtonText ?: activeState.punchButtonText,
+                    defaultReasonCode = controls?.defaultReasonCode ?: activeState.defaultReasonCode,
+                    reasonCodes = controls?.reasonCodes?.takeIf { it.isNotEmpty() } ?: activeState.reasonCodes,
+                    fromCache = false
+                )
+                recordFreshStampingToken(baseUrl, mergedFast)
+                NumeronCacheStore.saveCachedStampingState(context, mergedFast)
+                context.numeronPrefs()
+                    .edit()
+                    .putLong(PrefKeys.LAST_VALID_SESSION_MS, System.currentTimeMillis())
+                    .apply()
+                val appCtx = context.applicationContext
+                AppCoroutines.launchIo {
+                    val bgMore = fetchMoreStamps(
+                        context = appCtx,
+                        take = mergedFast.currentTake.coerceAtLeast(6),
+                        getMoreStampsUrlPath = mergedFast.getMoreStampsUrl
+                    )
+                    if (bgMore != null) {
+                        val hydrated = mergedFast.copy(
+                            latestStamps = bgMore.first,
+                            hasMoreStamps = bgMore.second
+                        )
+                        recordFreshStampingToken(baseUrl, hydrated)
+                        NumeronCacheStore.saveCachedStampingState(appCtx, hydrated)
+                        ShiftWidgetProvider.updateAllWidgets(appCtx)
+                    }
+                }
+                return StampSubmitResult.Success(mergedFast, eventType) to false
+            }
+
             val refreshedMore = fetchMoreStamps(
                 context = context,
                 take = activeState.currentTake.coerceAtLeast(6),
@@ -711,6 +773,7 @@ object NumeronApiClient {
                     hasMoreStamps = newHasMore,
                     fromCache = false
                 )
+                recordFreshStampingToken(baseUrl, merged)
                 NumeronCacheStore.saveCachedStampingState(context, merged)
                 context.numeronPrefs()
                     .edit()
@@ -741,17 +804,27 @@ object NumeronApiClient {
             ) to false
         }
 
-        val (firstResult, needsReauth) = attemptValidateAndSave(state)
+        val (firstResult, needsRetry) = attemptValidateAndSave(state, allowStaleFallback = usedFastCachedState)
         if (firstResult != null) return@withContext firstResult
 
-        if (needsReauth) {
-            onStatusUpdate?.invoke(DemoModeHelper.str(context, R.string.stamp_status_refreshing_session))
-            val freshState = fetchStampingState(context, forceRefreshSession = true)
+        if (needsRetry) {
+            onStatusUpdate?.invoke(
+                DemoModeHelper.str(
+                    context,
+                    if (usedFastCachedState) R.string.ui_0c032b27 else R.string.stamp_status_refreshing_session
+                )
+            )
+            val freshState = if (usedFastCachedState) {
+                fetchStampingState(context, forceRefreshSession = false)
+                    ?: fetchStampingState(context, forceRefreshSession = true)
+            } else {
+                fetchStampingState(context, forceRefreshSession = true)
+            }
             if (freshState != null) {
                 if (expectedDirection != null && !freshState.nextDirection.equals(expectedDirection, ignoreCase = true)) {
                     return@withContext StampSubmitResult.AlreadyInDirection(freshState.nextDirection)
                 }
-                val (retryResult, _) = attemptValidateAndSave(freshState)
+                val (retryResult, _) = attemptValidateAndSave(freshState, allowStaleFallback = false)
                 if (retryResult != null) return@withContext retryResult
             }
         }
@@ -773,6 +846,7 @@ object NumeronApiClient {
             reasonCodeId = null,
             comment = "",
             expectedDirection = expectedDir,
+            deferHistoryRefresh = true,
             onStatusUpdate = onStatusUpdate
         )
     }
@@ -1345,6 +1419,7 @@ object NumeronApiClient {
         if (isErrorAlertMessage(alertMsg)) {
             return@withContext StampSubmitResult.ValidationRejected(alertMsg.orEmpty())
         }
+        NumeronCacheStore.removeStampFromArchive(context, stampId)
         StampSubmitResult.Success(updated, "")
     }
 

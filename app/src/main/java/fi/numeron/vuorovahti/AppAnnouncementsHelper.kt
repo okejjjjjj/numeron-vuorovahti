@@ -1,6 +1,9 @@
 package fi.numeron.vuorovahti
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
+import android.os.Build
 import android.os.Looper
 import android.graphics.Typeface
 import android.text.TextUtils
@@ -36,6 +39,13 @@ internal object AppAnnouncementsHelper {
     private const val SHARE_FRIEND_TIP_ID = "tip_share_friend_v1"
     private const val SHARE_FRIEND_TIP_MIN_DAYS = 21L
     private const val SHARE_FRIEND_TIP_MIN_ACTIVE_DAYS = 5
+    private const val WIDGET_TIP_ID = "tip_widgets_quick_v1"
+    private const val WIDGET_TIP_MIN_DAYS = 4L
+    private const val BACKUP_TIP_ID = "tip_local_backup_v1"
+    private const val BACKUP_TIP_MIN_DAYS = 30L
+    private const val BACKUP_TIP_DATA_MIN_DAYS = 7L
+    private const val BACKUP_TIP_MIN_PAST_MONTHS = 6
+    private const val CAREER_SUMMARY_TIP_MIN_MONTHS = 12
 
     private val MONTH_CACHE_REGEX = ShiftDomainUtils.MONTH_CACHE_FILE_REGEX
 
@@ -91,6 +101,116 @@ internal object AppAnnouncementsHelper {
         return realDays >= SHARE_FRIEND_TIP_MIN_DAYS && activeDays >= SHARE_FRIEND_TIP_MIN_ACTIVE_DAYS
     }
 
+    internal fun shouldShowPastFetchTip(
+        isDemo: Boolean,
+        isPastFetchRunning: Boolean,
+        realDays: Long,
+        pastCachedMonths: Int,
+        pastAlreadyFetched: Boolean,
+        careerPromptDismissed: Boolean
+    ): Boolean {
+        if (isDemo || isPastFetchRunning || pastAlreadyFetched || careerPromptDismissed) return false
+        return realDays >= PAST_FETCH_TIP_MIN_DAYS && pastCachedMonths < PAST_FETCH_TIP_MAX_EXISTING_MONTHS
+    }
+
+    internal fun shouldShowWidgetsTip(
+        isDemo: Boolean,
+        realDays: Long,
+        hasAnyWidget: Boolean
+    ): Boolean {
+        if (isDemo || realDays < WIDGET_TIP_MIN_DAYS) return false
+        return !hasAnyWidget
+    }
+
+    internal fun resolveTaxCardReminderTargetYearPure(
+        today: LocalDate,
+        isDemo: Boolean,
+        salaryActive: Boolean,
+        taxEntryYears: Set<Int>
+    ): Int? {
+        if (isDemo || !salaryActive) return null
+        val (prevYear, targetYear) = when (today.monthValue) {
+            12 -> today.year to (today.year + 1)
+            1 -> (today.year - 1) to today.year
+            else -> return null
+        }
+        return if (prevYear in taxEntryYears && targetYear !in taxEntryYears) targetYear else null
+    }
+
+    internal fun hasNonEmptyJsonContent(raw: String?): Boolean {
+        val trimmed = raw?.trim().orEmpty()
+        return trimmed.isNotEmpty() && trimmed != "{}" && trimmed != "[]"
+    }
+
+    internal fun shouldShowBackupTip(
+        isDemo: Boolean,
+        realDays: Long,
+        alreadyExported: Boolean,
+        pastCachedMonths: Int,
+        hasCustomData: Boolean
+    ): Boolean {
+        if (isDemo || alreadyExported) return false
+        return realDays >= BACKUP_TIP_MIN_DAYS ||
+            (realDays >= BACKUP_TIP_DATA_MIN_DAYS && (pastCachedMonths >= BACKUP_TIP_MIN_PAST_MONTHS || hasCustomData))
+    }
+
+    internal fun shouldMentionCareerSummaryInToolsTip(
+        isDemo: Boolean,
+        totalCachedMonths: Int
+    ): Boolean = isDemo || totalCachedMonths >= CAREER_SUMMARY_TIP_MIN_MONTHS
+
+    fun markOnboardingTipsSeenAndHidden(context: Context) {
+        val tipIds = listOf("onboarding_basics_v1", "onboarding_sync_notif_v1", "onboarding_tools_v1")
+        synchronized(stateLock) {
+            val prefs = context.applicationContext.numeronPrefs()
+            val hidden = prefs.getStringSet(PREF_HIDDEN_IDS, null)?.toMutableSet() ?: LinkedHashSet()
+            val seen = prefs.getStringSet(PREF_SEEN_IDS, null)?.toMutableSet() ?: LinkedHashSet()
+            val changedHidden = hidden.addAll(tipIds)
+            val changedSeen = seen.addAll(tipIds)
+            if (changedHidden || changedSeen) {
+                prefs.edit()
+                    .putStringSet(PREF_HIDDEN_IDS, hidden)
+                    .putStringSet(PREF_SEEN_IDS, seen)
+                    .apply()
+            }
+        }
+    }
+
+    fun markBackupExported(context: Context) {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            synchronized(stateLock) {
+                demoHiddenIds.add(BACKUP_TIP_ID)
+                demoSeenIds.add(BACKUP_TIP_ID)
+            }
+            return
+        }
+        synchronized(stateLock) {
+            val prefs = context.applicationContext.numeronPrefs()
+            val updatedHidden = HashSet(prefs.getStringSet(PREF_HIDDEN_IDS, null).orEmpty())
+            val updatedSeen = HashSet(prefs.getStringSet(PREF_SEEN_IDS, null).orEmpty())
+            updatedHidden.add(BACKUP_TIP_ID)
+            updatedSeen.add(BACKUP_TIP_ID)
+            prefs.edit()
+                .putBoolean(PrefKeys.APP_BACKUP_EXPORTED, true)
+                .putStringSet(PREF_HIDDEN_IDS, updatedHidden)
+                .putStringSet(PREF_SEEN_IDS, updatedSeen)
+                .apply()
+        }
+    }
+
+    private fun hasAnyHomeScreenWidget(context: Context): Boolean {
+        return try {
+            val appCtx = context.applicationContext
+            val mgr = AppWidgetManager.getInstance(appCtx) ?: return false
+            val shiftIds = mgr.getAppWidgetIds(ComponentName(appCtx, ShiftWidgetProvider::class.java))
+            if (shiftIds != null && shiftIds.isNotEmpty()) return true
+            val stripIds = mgr.getAppWidgetIds(ComponentName(appCtx, ShiftWeekStripWidgetProvider::class.java))
+            stripIds != null && stripIds.isNotEmpty()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun markAppSharedWithFriend(context: Context) {
         if (DemoModeHelper.isDemoEnabled(context)) {
             synchronized(stateLock) {
@@ -118,11 +238,14 @@ internal object AppAnnouncementsHelper {
     @Volatile
     private var cachedMonthsByYear: Map<Int, Int>? = null
     @Volatile
+    private var cachedHasLocalNotes: Boolean = false
+    @Volatile
     private var cachedPastMonthsEpochDay: Long = Long.MIN_VALUE
 
     fun invalidatePastMonthsCache() {
         cachedPastMonthsCount = null
         cachedMonthsByYear = null
+        cachedHasLocalNotes = false
         cachedPastMonthsEpochDay = Long.MIN_VALUE
     }
 
@@ -158,8 +281,17 @@ internal object AppAnnouncementsHelper {
         for (ym in uniqueMonths) {
             byYear[ym.year] = (byYear[ym.year] ?: 0) + 1
         }
+        val hasNotesOrComp = try {
+            val filesDir = appCtx.filesDir
+            val notesFile = java.io.File(filesDir, "vv_day_notes.json")
+            val compFile = java.io.File(filesDir, "vv_day_compensations.json")
+            (notesFile.isFile && notesFile.length() > 4L) || (compFile.isFile && compFile.length() > 4L)
+        } catch (_: Exception) {
+            false
+        }
         cachedPastMonthsCount = pastCount
         cachedMonthsByYear = byYear
+        cachedHasLocalNotes = hasNotesOrComp
         cachedPastMonthsEpochDay = todayEpoch
         return pastCount
     }
@@ -195,6 +327,23 @@ internal object AppAnnouncementsHelper {
         }
         computePastCachedMonthsDisk(appCtx, today)
         return cachedMonthsByYear?.get(year) ?: 0
+    }
+
+    private fun countTotalCachedMonths(context: Context, today: LocalDate): Int {
+        val todayEpoch = today.toEpochDay()
+        val cachedMap = cachedMonthsByYear
+        if (cachedMap != null && cachedPastMonthsEpochDay == todayEpoch) {
+            return cachedMap.values.sum()
+        }
+        val appCtx = context.applicationContext
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            AppCoroutines.launchIo {
+                computePastCachedMonthsDisk(appCtx, today)
+            }
+            return cachedMap?.values?.sum() ?: 0
+        }
+        computePastCachedMonthsDisk(appCtx, today)
+        return cachedMonthsByYear?.values?.sum() ?: 0
     }
 
     /**
@@ -236,12 +385,57 @@ internal object AppAnnouncementsHelper {
             }
         }
 
+        // 1b. Hienovarainen verokorttimuistutus vuodenvaihteessa (joulu–tammikuu),
+        //     jos palkka-arvio on päällä, aiempi veroprosentti löytyy ja tulevan/alkaneen vuoden puuttuu.
+        val salaryActive = !isDemo && ShiftAllowanceHelper.isSalaryEstimatesActive(context)
+        val targetTaxYear = if (salaryActive && (today.monthValue == 12 || today.monthValue == 1)) {
+            val taxYears = ShiftAllowanceHelper.getTaxHistory(context).mapTo(HashSet()) { it.effectiveFrom.year }
+            resolveTaxCardReminderTargetYearPure(today, isDemo = false, salaryActive = true, taxEntryYears = taxYears)
+        } else {
+            null
+        }
+        if (targetTaxYear != null) {
+            val taxBodyRes = if (today.monthValue == 1) {
+                R.string.app_ann_tax_card_body_jan
+            } else {
+                R.string.app_ann_tax_card_body_dec
+            }
+            run {
+                list.add(
+                    AppAnnouncement(
+                        id = "tax_card_reminder_$targetTaxYear",
+                        title = DemoModeHelper.str(context, R.string.app_ann_tax_card_title, targetTaxYear),
+                        dateBadge = badgeTip,
+                        bodyText = DemoModeHelper.str(context, taxBodyRes, targetTaxYear),
+                        actionLabel = DemoModeHelper.str(context, R.string.app_ann_tax_card_btn),
+                        onAction = { ctx ->
+                            SalarySettingsSheet.show(ctx, expandTaxCard = true) {
+                                val appCtx = ctx.applicationContext
+                                AppCoroutines.launchIo {
+                                    ShiftWidgetProvider.updateAllWidgets(appCtx)
+                                    QuickStampTileService.requestTileUpdate(appCtx)
+                                }
+                            }
+                        }
+                    )
+                )
+            }
+        }
+
         // 2. Menneiden kuukausien hakuvinkki oikealle käyttäjälle (kun sovellus on tullut tutuksi >= 3 pv
-        //    eikä vanhaa historiaa ole vielä haettu).
-        val showPastFetchTip = !isDemo &&
-            !isPastFetchRunning &&
-            realDays >= PAST_FETCH_TIP_MIN_DAYS &&
-            countPastCachedMonths(context, today) < PAST_FETCH_TIP_MAX_EXISTING_MONTHS
+        //    eikä vanhaa historiaa ole vielä haettu tai uuden työntekijän ohitusta kuitattu).
+        val appPrefs = context.applicationContext.numeronPrefs()
+        val pastAlreadyFetched = ShiftSyncCoordinator.hasSubstantialPastHistoryFetched(context, today)
+        val careerPromptDismissed = appPrefs.getBoolean(PrefKeys.CAREER_HISTORY_PROMPT_DISMISSED, false)
+        val pastCachedMonths = if (!isDemo) countPastCachedMonths(context, today) else 0
+        val showPastFetchTip = shouldShowPastFetchTip(
+            isDemo = isDemo,
+            isPastFetchRunning = isPastFetchRunning,
+            realDays = realDays,
+            pastCachedMonths = pastCachedMonths,
+            pastAlreadyFetched = pastAlreadyFetched,
+            careerPromptDismissed = careerPromptDismissed
+        )
         if (showPastFetchTip) {
             list.add(
                 AppAnnouncement(
@@ -250,7 +444,67 @@ internal object AppAnnouncementsHelper {
                     dateBadge = badgeTip,
                     bodyText = DemoModeHelper.str(context, R.string.app_ann_past_fetch_body),
                     actionLabel = DemoModeHelper.str(context, R.string.app_ann_past_fetch_btn),
-                    onAction = { ctx -> MainActivity.findIn(ctx)?.openSettingsToTab(0) }
+                    onAction = { ctx -> MainActivity.findIn(ctx)?.openSettingsToTab(0, scrollToPastFetch = true) }
+                )
+            )
+        }
+
+        // 2b. Widgetit, pika-asetusruutu ja Live-ilmoitus (päivä 4+, kun aloitusnäytön widgetiä ei vielä ole).
+        val supportsLivePill = Build.VERSION.SDK_INT >= 36
+        val livePillActive = supportsLivePill &&
+            ShiftReminderReceiver.isLivePillEnabled(context) &&
+            ShiftReminderReceiver.canPostPromotedNotifications(context)
+        val showLiveTipDetails = supportsLivePill && !livePillActive
+        if (shouldShowWidgetsTip(
+                isDemo = isDemo,
+                realDays = realDays,
+                hasAnyWidget = !isDemo && hasAnyHomeScreenWidget(context)
+            )
+        ) {
+            list.add(
+                AppAnnouncement(
+                    id = WIDGET_TIP_ID,
+                    title = DemoModeHelper.str(context, R.string.app_ann_widgets_title),
+                    dateBadge = badgeTip,
+                    bodyText = DemoModeHelper.str(
+                        context,
+                        if (showLiveTipDetails) R.string.app_ann_widgets_body_live else R.string.app_ann_widgets_body
+                    ),
+                    actionLabel = if (showLiveTipDetails) DemoModeHelper.str(context, R.string.app_ann_widgets_btn_notif) else null,
+                    onAction = if (showLiveTipDetails) {
+                        { ctx -> MainActivity.findIn(ctx)?.openSettingsToTab(2) }
+                    } else {
+                        null
+                    }
+                )
+            )
+        }
+
+        // 2c. Paikallisen JSON-varmuuskopion muistutus (päivä 30+ tai päivä 7+ kun >= 6 kk / omia tietoja).
+        val alreadyExportedBackup = !isDemo && appPrefs.getBoolean(PrefKeys.APP_BACKUP_EXPORTED, false)
+        val hasCustomLocalData = !isDemo && (
+            cachedHasLocalNotes ||
+                salaryActive ||
+                hasNonEmptyJsonContent(appPrefs.getString(PrefKeys.REQUEST_TEMPLATES_JSON, "")) ||
+                hasNonEmptyJsonContent(appPrefs.getString(PrefKeys.UNIT_COMMUTE_KM_JSON, "")) ||
+                hasNonEmptyJsonContent(appPrefs.getString(PrefKeys.UNIT_MERGE_MAP_JSON, ""))
+            )
+        if (shouldShowBackupTip(
+                isDemo = isDemo,
+                realDays = realDays,
+                alreadyExported = alreadyExportedBackup,
+                pastCachedMonths = pastCachedMonths,
+                hasCustomData = hasCustomLocalData
+            )
+        ) {
+            list.add(
+                AppAnnouncement(
+                    id = BACKUP_TIP_ID,
+                    title = DemoModeHelper.str(context, R.string.app_ann_backup_title),
+                    dateBadge = badgeTip,
+                    bodyText = DemoModeHelper.str(context, R.string.app_ann_backup_body),
+                    actionLabel = DemoModeHelper.str(context, R.string.backup_btn_export),
+                    onAction = { ctx -> SettingsBackupManager.exportAndShareBackup(ctx) }
                 )
             )
         }
@@ -314,12 +568,17 @@ internal object AppAnnouncementsHelper {
             )
         }
         if (!onboardingDone || realDays >= 2L) {
+            val totalCachedMonths = if (!isDemo) countTotalCachedMonths(context, today) else 0
+            val mentionCareer = shouldMentionCareerSummaryInToolsTip(isDemo, totalCachedMonths)
             list.add(
                 AppAnnouncement(
                     id = "onboarding_tools_v1",
                     title = DemoModeHelper.str(context, R.string.app_ann_onb_tools_title),
                     dateBadge = badgeTip,
-                    bodyText = DemoModeHelper.str(context, R.string.app_ann_onb_tools_body)
+                    bodyText = DemoModeHelper.str(
+                        context,
+                        if (mentionCareer) R.string.app_ann_onb_tools_body_with_career else R.string.app_ann_onb_tools_body
+                    )
                 )
             )
         }

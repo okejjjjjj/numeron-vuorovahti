@@ -23,7 +23,6 @@ internal object SettingsAboutTabBuilder {
         context: Context,
         secAbout: LinearLayout,
         ui: SettingsUiKit,
-        onImportBackup: (() -> Unit)? = null,
         onOpenOnboarding: (() -> Unit)? = null
     ): SettingsAboutTabResult {
         val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
@@ -145,37 +144,8 @@ internal object SettingsAboutTabBuilder {
             setPadding(0, ui.dp(10), 0, ui.dp(2))
         })
 
-        val backupCard = ui.createSectionCard(secAbout, DemoModeHelper.str(context, R.string.backup_section_title))
-        backupCard.addView(TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.backup_section_desc)
-            textSize = 12.5f
-            setTextColor(ui.secondaryTextColor)
-            setPadding(0, 0, 0, ui.dp(8))
-        })
-        val btnExportBackup = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.backup_btn_export)
-            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                SettingsBackupManager.exportAndShareBackup(context)
-            }
-        }
-        backupCard.addView(btnExportBackup)
-        if (onImportBackup != null) {
-            val btnImportBackup = Button(context).apply {
-                text = DemoModeHelper.str(context, R.string.backup_btn_import)
-                ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeAccent)
-                setOnClickListener {
-                    UiStyleHelper.performTickHaptic(it)
-                    onImportBackup.invoke()
-                }
-            }
-            backupCard.addView(btnImportBackup)
-        }
-
         secAbout.removeAllViews()
         secAbout.addView(aboutCard)
-        secAbout.addView(backupCard)
         secAbout.addView(supportCard)
 
         return SettingsAboutTabResult(

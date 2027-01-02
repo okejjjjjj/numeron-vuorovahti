@@ -378,6 +378,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         const val NOTIF_ID_FORGOTTEN_GUARD_IN = 3001
         const val NOTIF_ID_FORGOTTEN_GUARD_OUT = 3002
         const val NOTIF_ID_CALENDAR_CHANGES = 4001
+        const val NOTIF_ID_TAX_CARD_REMINDER = 4002
 
         fun isLivePillEnabled(context: Context): Boolean {
             return context.numeronPrefs()

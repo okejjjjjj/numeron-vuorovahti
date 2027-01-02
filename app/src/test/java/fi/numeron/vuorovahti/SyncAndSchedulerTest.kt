@@ -210,4 +210,88 @@ class SyncAndSchedulerTest {
         assertEquals(LocalDate.of(2026, 3, 29), dstNextDt.toLocalDate())
         assertEquals(LocalTime.of(0, 0, 5), dstNextDt.toLocalTime())
     }
+
+    @Test
+    fun defaultPastHistoryFromDate_coversCurrentAndTwoPreviousYears() {
+        assertEquals(
+            LocalDate.of(2024, 1, 1),
+            ShiftSyncCoordinator.defaultPastHistoryFromDate(LocalDate.of(2026, 12, 29))
+        )
+        assertEquals(
+            LocalDate.of(2025, 1, 1),
+            ShiftSyncCoordinator.defaultPastHistoryFromDate(LocalDate.of(2027, 1, 15))
+        )
+    }
+
+    @Test
+    fun demoFutureShiftsPure_isPrefixInvariantAcrossAdvancingHorizons() {
+        val start = LocalDate.of(2027, 1, 29)
+        val shortHorizon = DemoModeHelper.generateDemoFutureShiftsPure(
+            seed = 0x12345678L,
+            futureStart = start,
+            futureEnd = start.plusDays(30),
+            shiftTitle = "Vuoro",
+            unitName = "Keskusyksikkö Helmi",
+            otherUnitName = "Hoivakoti Mäntylä",
+            morningDesc = "Aamuvuoro",
+            eveningDesc = "Iltavuoro",
+            nightDesc = "Yövuoro"
+        )
+        val longHorizon = DemoModeHelper.generateDemoFutureShiftsPure(
+            seed = 0x12345678L,
+            futureStart = start,
+            futureEnd = start.plusDays(90),
+            shiftTitle = "Vuoro",
+            unitName = "Keskusyksikkö Helmi",
+            otherUnitName = "Hoivakoti Mäntylä",
+            morningDesc = "Aamuvuoro",
+            eveningDesc = "Iltavuoro",
+            nightDesc = "Yövuoro"
+        )
+        assertTrue(shortHorizon.isNotEmpty())
+        assertTrue(longHorizon.size > shortHorizon.size)
+        assertEquals(shortHorizon, longHorizon.take(shortHorizon.size))
+    }
+
+    @Test
+    fun demoStampEntriesPure_doesNotStretchIncompleteDayShiftAcrossMidnight() {
+        val d1 = LocalDate.of(2027, 1, 5)
+        val d2 = LocalDate.of(2027, 1, 6)
+        val dayShift = WorkShift(
+            title = "Vuoro",
+            start = LocalDateTime.of(d1, LocalTime.of(13, 0)),
+            end = LocalDateTime.of(d1, LocalTime.of(21, 0)),
+            isAllDayLeave = false,
+            location = "Keskusyksikkö Helmi",
+            description = "Iltavuoro"
+        )
+        val nightShift = WorkShift(
+            title = "Vuoro",
+            start = LocalDateTime.of(d1, LocalTime.of(21, 0)),
+            end = LocalDateTime.of(d2, LocalTime.of(7, 0)),
+            isAllDayLeave = false,
+            location = "Keskusyksikkö Helmi",
+            description = "Yövuoro"
+        )
+
+        // Keskeneräinen päivävuoro (vain IN klo 13:02 + aiempi aamun OUT klo 07:05 + seuraavan päivän OUT klo 10:00)
+        // ei saa venyä yövuoroksi tai seuraavaan päivään.
+        val incompleteEntries = listOf(
+            Triple(d1, LocalTime.of(7, 5), false),
+            Triple(d1, LocalTime.of(13, 2), true),
+            Triple(d2, LocalTime.of(10, 0), false)
+        )
+        val resIncomplete = DemoModeHelper.applyDemoStampEntriesPure(listOf(dayShift), incompleteEntries)
+        assertEquals(dayShift.start, resIncomplete.first().start)
+        assertEquals(dayShift.end, resIncomplete.first().end)
+
+        // Yövuoro parittaa edelleen seuraavan aamun ulosleimauksen oikein.
+        val nightEntries = listOf(
+            Triple(d1, LocalTime.of(20, 58), true),
+            Triple(d2, LocalTime.of(7, 12), false)
+        )
+        val resNight = DemoModeHelper.applyDemoStampEntriesPure(listOf(nightShift), nightEntries)
+        assertEquals(LocalDateTime.of(d1, LocalTime.of(20, 58)), resNight.first().start)
+        assertEquals(LocalDateTime.of(d2, LocalTime.of(7, 12)), resNight.first().end)
+    }
 }

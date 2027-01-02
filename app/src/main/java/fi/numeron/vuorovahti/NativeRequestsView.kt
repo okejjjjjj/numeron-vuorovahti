@@ -118,7 +118,7 @@ class NativeRequestsView(
         titleRow.addView(
             btnRefresh,
             LayoutParams(dp(38), dp(38)).apply {
-                marginEnd = dp(8)
+                marginEnd = dp(6)
             }
         )
 
@@ -148,7 +148,7 @@ class NativeRequestsView(
         titleRow.addView(
             btnMenu,
             LayoutParams(dp(38), dp(38)).apply {
-                marginStart = dp(8)
+                marginStart = dp(6)
             }
         )
 

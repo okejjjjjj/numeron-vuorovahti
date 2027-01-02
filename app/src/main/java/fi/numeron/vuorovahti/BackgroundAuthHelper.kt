@@ -11,9 +11,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.jsoup.Jsoup
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -141,25 +141,30 @@ object BackgroundAuthHelper {
             return@withContext false
         }
 
+        val enteredAtMs = System.currentTimeMillis()
         authMutex.withLock {
             if (isCredentialBlockedFor(context, baseUrl, username, password)) {
                 return@withLock false
             }
             val nowMs = System.currentTimeMillis()
             val cachedCookies = SessionCookieStore.getCookieHeader(context, baseUrl)
-            if (!forceRefresh &&
-                !cachedCookies.isNullOrBlank() &&
-                baseUrl == lastAuthBaseUrl &&
-                (nowMs - lastAuthSuccessMs) < 90_000L
-            ) {
-                return@withLock true
+            if (!cachedCookies.isNullOrBlank() && baseUrl == lastAuthBaseUrl) {
+                if (!forceRefresh && (nowMs - lastAuthSuccessMs) < 90_000L) {
+                    return@withLock true
+                }
+                if (forceRefresh && lastAuthSuccessMs > enteredAtMs) {
+                    return@withLock true
+                }
             }
 
             val callerJob = coroutineContext[Job]
             val cookieStore = LinkedHashMap<String, String>()
+            val wantEn = DemoModeHelper.isEnglish(context)
             when (val attempt = submitLoginForm(baseUrl, username, password, cookieStore, context, callerJob)) {
                 is LoginAttempt.Success -> {
-                    applyServerLanguageCookie(context, baseUrl, cookieStore, callerJob)
+                    if (!cookieMapMatchesLang(cookieStore, wantEn)) {
+                        applyServerLanguageCookie(context, baseUrl, cookieStore, callerJob)
+                    }
                     SessionCookieStore.replaceAll(context, baseUrl, cookieStore)
                     lastAuthBaseUrl = baseUrl
                     lastAuthSuccessMs = System.currentTimeMillis()
@@ -337,6 +342,83 @@ object BackgroundAuthHelper {
         }
     }
 
+    internal data class ParsedLoginForm(
+        val action: String,
+        val hiddenInputs: List<Pair<String, String>>,
+        val userField: String,
+        val passField: String
+    )
+
+    private val FORM_BLOCK_REGEX = Regex("(?is)<form\\b([^>]*)>(.*?)</form>")
+    private val INPUT_TAG_REGEX = Regex("(?is)<input\\b([^>]*)/?>")
+    private val ATTR_REGEX = Regex("(?is)([a-zA-Z_:][-a-zA-Z0-9_:.]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')")
+
+    internal fun hasAuthCookiePure(cookieStore: Map<String, String>): Boolean =
+        cookieStore.keys.any { !it.equals("IntraCulture", ignoreCase = true) }
+
+    internal fun parseLoginFormFastPure(html: String, finalUrl: String): ParsedLoginForm? {
+        if (html.isEmpty()) return null
+        fun parseAttrs(raw: String): Map<String, String> {
+            val out = HashMap<String, String>(8)
+            for (m in ATTR_REGEX.findAll(raw)) {
+                val k = m.groupValues[1].lowercase()
+                val v = if (m.groups[2] != null) m.groupValues[2] else m.groupValues[3]
+                out[k] = v
+            }
+            return out
+        }
+
+        var chosenAttrs: Map<String, String>? = null
+        var chosenBody: String? = null
+        for (fm in FORM_BLOCK_REGEX.findAll(html)) {
+            val fAttrs = parseAttrs(fm.groupValues[1])
+            val fBody = fm.groupValues[2]
+            if (fAttrs["id"].equals("LoginForm", ignoreCase = true)) {
+                chosenAttrs = fAttrs
+                chosenBody = fBody
+                break
+            }
+            if (chosenBody == null &&
+                (fBody.contains("type=\"password\"", ignoreCase = true) ||
+                    fBody.contains("type='password'", ignoreCase = true))
+            ) {
+                chosenAttrs = fAttrs
+                chosenBody = fBody
+            }
+        }
+        val formAttrs = chosenAttrs ?: return null
+        val formBody = chosenBody ?: return null
+
+        val actionAttr = formAttrs["action"].orEmpty().trim().ifBlank { finalUrl }
+        if ('&' in actionAttr) return null
+
+        val hidden = ArrayList<Pair<String, String>>(4)
+        var userField: String? = null
+        var passField: String? = null
+        for (im in INPUT_TAG_REGEX.findAll(formBody)) {
+            val a = parseAttrs(im.groupValues[1])
+            val type = a["type"].orEmpty().lowercase()
+            val name = a["name"].orEmpty()
+            val id = a["id"].orEmpty()
+            val value = a["value"].orEmpty()
+            if ('&' in name || '&' in value) return null
+            when {
+                type == "hidden" && name.isNotBlank() -> hidden.add(name to value)
+                (id.equals("Password", true) || name.equals("Password", true) || type == "password") && passField == null ->
+                    passField = name.ifBlank { "Password" }
+                (id.equals("Username", true) || name.equals("Username", true) || type == "text") && userField == null ->
+                    userField = name.ifBlank { "Username" }
+            }
+        }
+        if (hidden.isEmpty() || passField == null) return null
+        return ParsedLoginForm(
+            action = actionAttr,
+            hiddenInputs = hidden,
+            userField = userField ?: "Username",
+            passField = passField
+        )
+    }
+
     private fun submitLoginForm(
         baseUrl: String,
         username: String,
@@ -346,21 +428,41 @@ object BackgroundAuthHelper {
         parentJob: Job? = null
     ): LoginAttempt {
         return try {
+            val acceptLang = context?.let { desiredAcceptLanguage(it) }
+            if (context != null) {
+                ensureIntraCultureCookie(cookieStore, DemoModeHelper.isEnglish(context))
+            }
+
             // 1. Hae kirjautumissivu ja poimi lomake + __RequestVerificationToken
             val initial = executeRequest(
                 urlString = "$baseUrl/Login/Login",
                 method = "GET",
                 cookieStore = cookieStore,
+                acceptLanguage = acceptLang,
                 parentJob = parentJob
             ) ?: return LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_org_unreachable, baseUrl) } ?: "Connection error: $baseUrl")
 
-            val doc = Jsoup.parse(initial.body, initial.finalUrl)
-            val form = doc.selectFirst("#LoginForm")
-                ?: doc.selectFirst("form:has(input[type=password])")
-                ?: return LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_form_not_found) } ?: "Login form not recognized")
+            val parsedForm = parseLoginFormFastPure(initial.body, initial.finalUrl) ?: run {
+                val doc = Jsoup.parse(initial.body, initial.finalUrl)
+                val form = doc.selectFirst("#LoginForm")
+                    ?: doc.selectFirst("form:has(input[type=password])")
+                    ?: return LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_form_not_found) } ?: "Login form not recognized")
+                val action = form.attr("action").ifBlank { initial.finalUrl }
+                val hidden = mutableListOf<Pair<String, String>>()
+                form.select("input[type=hidden]").forEach { input ->
+                    val name = input.attr("name")
+                    if (name.isNotBlank()) hidden.add(name to input.attr("value"))
+                }
+                val uField = form.selectFirst("#Username, input[name=Username], input[type=text]")
+                    ?.attr("name")
+                    ?.ifBlank { "Username" } ?: "Username"
+                val pField = form.selectFirst("#Password, input[name=Password], input[type=password]")
+                    ?.attr("name")
+                    ?.ifBlank { "Password" } ?: "Password"
+                ParsedLoginForm(action, hidden, uField, pField)
+            }
 
-            val actionAttr = form.attr("action").ifBlank { initial.finalUrl }
-            val postUrl = resolveUrl(initial.finalUrl, actionAttr)
+            val postUrl = resolveUrl(initial.finalUrl, parsedForm.action)
             if (!isSameSecureHost(baseUrl, postUrl)) {
                 return LoginAttempt.Failure(
                     context?.let { DemoModeHelper.str(it, R.string.auth_err_form_not_found) }
@@ -368,23 +470,10 @@ object BackgroundAuthHelper {
                 )
             }
 
-            val formParams = mutableListOf<Pair<String, String>>()
-            form.select("input[type=hidden]").forEach { input ->
-                val name = input.attr("name")
-                if (name.isNotBlank()) {
-                    formParams.add(name to input.attr("value"))
-                }
-            }
-
-            val userField = form.selectFirst("#Username, input[name=Username], input[type=text]")
-                ?.attr("name")
-                ?.ifBlank { "Username" } ?: "Username"
-            val passField = form.selectFirst("#Password, input[name=Password], input[type=password]")
-                ?.attr("name")
-                ?.ifBlank { "Password" } ?: "Password"
-
-            formParams.add(userField to username)
-            formParams.add(passField to password)
+            val formParams = ArrayList<Pair<String, String>>(parsedForm.hiddenInputs.size + 2)
+            formParams.addAll(parsedForm.hiddenInputs)
+            formParams.add(parsedForm.userField to username)
+            formParams.add(parsedForm.passField to password)
 
             val encodedBody = formParams.joinToString("&") { (k, v) ->
                 "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
@@ -397,6 +486,7 @@ object BackgroundAuthHelper {
                 cookieStore = cookieStore,
                 postBody = encodedBody,
                 stopAfterRedirect = true,
+                acceptLanguage = acceptLang,
                 parentJob = parentJob
             ) ?: return LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_during_login) } ?: "Connection error during login")
 
@@ -404,7 +494,12 @@ object BackgroundAuthHelper {
                 return LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_http, loginResp.statusCode) } ?: "HTTP ${loginResp.statusCode}")
             }
 
-            val respDoc = if (loginResp.body.isNotEmpty()) Jsoup.parse(loginResp.body) else null
+            val bodyLooksLikeLogin = loginResp.body.isNotEmpty() && (
+                loginResp.body.contains("LoginForm", ignoreCase = true) ||
+                    loginResp.body.contains("type=\"password\"", ignoreCase = true) ||
+                    loginResp.body.contains("type='password'", ignoreCase = true)
+                )
+            val respDoc = if (bodyLooksLikeLogin) Jsoup.parse(loginResp.body) else null
             val stillOnLogin = if (respDoc != null) {
                 respDoc.selectFirst("#LoginForm, input[type=password]") != null
             } else {
@@ -421,7 +516,7 @@ object BackgroundAuthHelper {
                     errText.ifEmpty { context?.let { DemoModeHelper.str(it, R.string.auth_err_invalid_creds) } ?: "Invalid username or password." }
                 )
             }
-            if (cookieStore.isEmpty()) {
+            if (!hasAuthCookiePure(cookieStore)) {
                 return LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_invalid_creds) } ?: "Invalid username or password.")
             }
 
@@ -454,60 +549,47 @@ object BackgroundAuthHelper {
             if (parentJob?.isCancelled == true) {
                 throw CancellationException("HTTP request cancelled")
             }
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                requestMethod = currentMethod
-                connectTimeout = 15000
-                readTimeout = 15000
-                setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)
-                if (!refererUrl.isNullOrBlank()) {
-                    setRequestProperty("Referer", refererUrl)
-                }
-                if (!acceptLanguage.isNullOrBlank()) {
-                    setRequestProperty("Accept-Language", acceptLanguage)
-                }
-
-                if (cookieStore.isNotEmpty()) {
-                    val cookieHeader = cookieStore.entries.joinToString("; ") { "${it.key}=${it.value}" }
-                    setRequestProperty("Cookie", cookieHeader)
-                }
-
-                if (currentMethod == "POST" && currentBody != null) {
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                }
+            val reqBuilder = Request.Builder()
+                .url(currentUrl)
+                .header("User-Agent", ShiftDomainUtils.MOBILE_UA)
+            if (!refererUrl.isNullOrBlank()) {
+                reqBuilder.header("Referer", refererUrl)
+            }
+            if (!acceptLanguage.isNullOrBlank()) {
+                reqBuilder.header("Accept-Language", acceptLanguage)
+            }
+            if (cookieStore.isNotEmpty()) {
+                val cookieHeader = cookieStore.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                reqBuilder.header("Cookie", cookieHeader)
+            }
+            val bodyNow = currentBody
+            if (currentMethod == "POST" && bodyNow != null) {
+                reqBuilder.post(bodyNow.toRequestBody(AppCoroutines.FORM_MEDIA_TYPE))
+            } else {
+                reqBuilder.get()
             }
 
-            AppCoroutines.withCancellableHttp(conn, parentJob) { activeConn ->
-                if (currentMethod == "POST" && currentBody != null) {
-                    OutputStreamWriter(activeConn.outputStream, Charsets.UTF_8).use { it.write(currentBody) }
-                }
-
-                val code = activeConn.responseCode
-
-                val setCookies = activeConn.headerFields
-                    .filterKeys { it != null && it.equals("Set-Cookie", ignoreCase = true) }
-                    .values
-                    .flatten()
+            AppCoroutines.executeCancellableCall(reqBuilder.build(), parentJob) { resp ->
+                val code = resp.code
+                val setCookies = resp.headers("Set-Cookie")
                 if (setCookies.isNotEmpty()) {
                     SessionCookieStore.applySetCookieHeadersToMap(cookieStore, setCookies)
                 }
 
                 if (code in 300..399) {
-                    val location = activeConn.getHeaderField("Location") ?: return null
+                    val location = resp.header("Location") ?: return null
                     val nextUrl = resolveUrl(currentUrl, location)
                     if (!isSameSecureHost(originUrl, nextUrl)) {
                         return null
                     }
-                    if (stopAfterRedirect && cookieStore.isNotEmpty() && !nextUrl.contains("/Login", ignoreCase = true)) {
+                    if (stopAfterRedirect && hasAuthCookiePure(cookieStore) && !nextUrl.contains("/Login", ignoreCase = true)) {
                         return HttpResult(nextUrl, code, "")
                     }
                     currentUrl = nextUrl
                     currentMethod = "GET"
                     currentBody = null
                 } else {
-                    val stream = if (code in 200..299) activeConn.inputStream else activeConn.errorStream
-                    val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    val text = resp.body?.string().orEmpty()
                     return HttpResult(currentUrl, code, text)
                 }
             }

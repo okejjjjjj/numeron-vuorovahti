@@ -1,7 +1,6 @@
 package fi.numeron.vuorovahti
 
 import android.app.Activity
-import android.app.DatePickerDialog
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Paint
@@ -46,6 +45,7 @@ internal data class SettingsConnectionTabResult(
     val btnManageBulletins: Button,
     val updateBulletinsButtonLabel: (List<BulletinItem>?) -> Unit,
     val syncAuthAccountState: (username: String, hasPassword: Boolean, isBlocked: Boolean) -> Unit,
+    val pastFetchCard: View,
     val cancelPastFetchJob: () -> Unit,
     val cancelTestCredentialsJob: () -> Unit
 )
@@ -67,7 +67,8 @@ internal object SettingsConnectionTabBuilder {
         isDialogDismissedProvider: () -> Boolean,
         existingPasswordProvider: () -> String,
         onWipeDismissAndSave: () -> Unit,
-        onSalaryChanged: () -> Unit = {}
+        onSalaryChanged: () -> Unit = {},
+        onImportBackup: (() -> Unit)? = null
     ): SettingsConnectionTabResult {
         val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
         val (themeNegBg, themeNegBd, themeNegFg) = ui.negativeColors
@@ -313,25 +314,7 @@ internal object SettingsConnectionTabBuilder {
             setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(2))
             visibility = View.GONE
         }
-        fun updateOrgPreview() {
-            val raw = editOrg.text.toString().trim()
-            if (raw.isEmpty()) {
-                tvOrgPreview.visibility = View.GONE
-            } else if (UrlNormalizer.isDemoInput(raw)) {
-                tvOrgPreview.text = "→ ${DemoModeHelper.str(context, R.string.settings_org_preview_demo)}"
-                tvOrgPreview.setTextColor(ui.mutedTextColor)
-                tvOrgPreview.visibility = View.VISIBLE
-            } else {
-                val norm = UrlNormalizer.normalizeOrgUrl(raw)
-                if (norm.isNotEmpty()) {
-                    tvOrgPreview.text = "→ $norm"
-                    tvOrgPreview.setTextColor(ui.accentColor)
-                    tvOrgPreview.visibility = View.VISIBLE
-                } else {
-                    tvOrgPreview.visibility = View.GONE
-                }
-            }
-        }
+        fun updateOrgPreview() = ui.updateOrgUrlPreview(editOrg.text.toString(), tvOrgPreview)
         updateOrgPreview()
         editOrg.doAfterTextChanged {
             updateOrgPreview()
@@ -448,37 +431,133 @@ internal object SettingsConnectionTabBuilder {
             }
         }
         val salaryCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.settings_salary_section_title))
-        val tvSalarySummary = TextView(context).apply {
-            textSize = 13.5f
+        val salaryStatusDot = View(context).apply {
+            background = UiStyleHelper.ovalBg(
+                UiStyleHelper.parseColorCached(UiStyleHelper.positiveAccentHex(context))
+            )
+        }
+        val tvSalarySummaryMain = TextView(context).apply {
+            setTextColor(ui.primaryTextColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            UiStyleHelper.applyTabularNums(this)
+        }
+        val tvSalarySummarySub = TextView(context).apply {
+            setTextColor(ui.mutedTextColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            maxLines = 2
+            setLineSpacing(0f, 1.18f)
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, context.dp(2), 0, 0)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        val salarySummaryTextCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(tvSalarySummaryMain)
+            addView(tvSalarySummarySub)
+        }
+        val salaryEditChip = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiStyleHelper.hairlineBg(context, ui.themeBtnHex, 99f, strokeHex = null)
+            setPadding(context.dp(10), context.dp(5), context.dp(8), context.dp(5))
+            addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.ui_01d2493b)
+                    setTextColor(ui.secondaryTextColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    maxLines = 1
+                }
+            )
+            addView(
+                ImageView(context).apply {
+                    setImageDrawable(
+                        UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, ui.themeTextSecondary, 16)
+                    )
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                },
+                LinearLayout.LayoutParams(context.dp(16), context.dp(16)).apply { marginStart = context.dp(4) }
+            )
+        }
+        val salarySummaryRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiStyleHelper.rippleHairlineBg(
+                context = context,
+                fillHex = ui.themeCardAltHex,
+                radiusDp = 12f,
+                strokeHex = ui.themeBorderHex
+            )
+            setPadding(context.dp(12), context.dp(10), context.dp(10), context.dp(10))
+            addView(
+                salaryStatusDot,
+                LinearLayout.LayoutParams(context.dp(8), context.dp(8)).apply { marginEnd = context.dp(10) }
+            )
+            addView(
+                salarySummaryTextCol,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = context.dp(8)
+                }
+            )
+            addView(salaryEditChip)
+        }
+
+        val tvSalaryOffStatus = TextView(context).apply {
+            setTextColor(ui.mutedTextColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTypeface(typeface, Typeface.BOLD)
             UiStyleHelper.applyTabularNums(this)
         }
         val tvSalaryHint = TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.settings_salary_section_sub)
             setTextColor(ui.mutedTextColor)
-            textSize = 12f
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, context.dp(3), 0, 0)
         }
-        fun refreshSalaryCardStatus() {
-            val active = ShiftAllowanceHelper.isSalaryEstimatesActive(context)
-            tvSalarySummary.text = ShiftAllowanceHelper.formatSettingsSummary(context)
-            tvSalarySummary.setTextColor(if (active) ui.posTextColor else ui.mutedTextColor)
-        }
-        refreshSalaryCardStatus()
-        salaryCard.addView(tvSalarySummary)
-        salaryCard.addView(tvSalaryHint)
         val btnOpenSalary = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.settings_salary_open_btn)
             ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeAccent)
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                SalarySettingsSheet.show(context) {
-                    refreshSalaryCardStatus()
-                    onSalaryChanged()
+        }
+        val salaryOffBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(tvSalaryOffStatus)
+            addView(tvSalaryHint)
+            addView(btnOpenSalary)
+        }
+
+        fun refreshSalaryCardStatus() {
+            val summary = ShiftAllowanceHelper.formatSettingsSummaryLines(context)
+            if (summary.isActive) {
+                tvSalarySummaryMain.text = summary.primaryLine
+                if (!summary.detailLine.isNullOrBlank()) {
+                    tvSalarySummarySub.text = summary.detailLine
+                    tvSalarySummarySub.visibility = View.VISIBLE
+                } else {
+                    tvSalarySummarySub.visibility = View.GONE
                 }
+                salarySummaryRow.visibility = View.VISIBLE
+                salaryOffBox.visibility = View.GONE
+            } else {
+                tvSalaryOffStatus.text = listOfNotNull(summary.primaryLine, summary.detailLine).joinToString(" • ")
+                salarySummaryRow.visibility = View.GONE
+                salaryOffBox.visibility = View.VISIBLE
             }
         }
-        salaryCard.addView(btnOpenSalary)
+        val openSalarySheet: (View) -> Unit = { v ->
+            UiStyleHelper.performTickHaptic(v)
+            SalarySettingsSheet.show(context) {
+                refreshSalaryCardStatus()
+                onSalaryChanged()
+            }
+        }
+        salarySummaryRow.setOnClickListener(openSalarySheet)
+        btnOpenSalary.setOnClickListener(openSalarySheet)
+        refreshSalaryCardStatus()
+        salaryCard.addView(salarySummaryRow)
+        salaryCard.addView(salaryOffBox)
 
         val pastFetchCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.past_fetch_card_title))
         pastFetchCard.addView(
@@ -490,14 +569,11 @@ internal object SettingsConnectionTabBuilder {
             }
         )
         val todayForPast = java.time.LocalDate.now()
-        var selectedPastFromDate = if (todayForPast.monthValue <= 2) {
-            todayForPast.minusMonths(3).withDayOfMonth(1)
-        } else {
-            todayForPast.withDayOfYear(1)
-        }
+        var selectedPastFromDate = ShiftSyncCoordinator.defaultPastHistoryFromDate(todayForPast)
         val pastDateFmt = ShiftDomainUtils.FMT_DATE_SINGLE
 
         var earliestFetchedDate: java.time.LocalDate? = null
+        var userPickedCustomPastDate = false
         var lastPastFetchState = ShiftSyncCoordinator.PastFetchUiState()
 
         val pastFetchStatusTv = TextView(context).apply {
@@ -517,12 +593,20 @@ internal object SettingsConnectionTabBuilder {
             ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeTextPrimary)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
-                DatePickerDialog(
+                UiStyleHelper.createDatePickerDialog(
                     context,
                     UiStyleHelper.pickerDialogTheme(context),
                     { _, y, m, d ->
                         selectedPastFromDate = java.time.LocalDate.of(y, m + 1, d)
+                        userPickedCustomPastDate = true
                         text = DemoModeHelper.str(context, R.string.past_fetch_from_btn, selectedPastFromDate.format(pastDateFmt))
+                        if (lastPastFetchState.status == ShiftSyncCoordinator.PastFetchStatus.IDLE) {
+                            earliestFetchedDate?.let { ed ->
+                                pastFetchStatusTv.visibility = View.VISIBLE
+                                pastFetchStatusTv.setTextColor(ui.mutedTextColor)
+                                pastFetchStatusTv.text = DemoModeHelper.str(context, R.string.past_fetch_fetched_until, ed.format(pastDateFmt))
+                            }
+                        }
                     },
                     selectedPastFromDate.year,
                     selectedPastFromDate.monthValue - 1,
@@ -553,16 +637,26 @@ internal object SettingsConnectionTabBuilder {
                 DemoModeHelper.str(context, R.string.past_fetch_fetched_until, d.format(pastDateFmt))
             }
 
+        fun updatePastFromButtonLabel() {
+            val fetched = earliestFetchedDate
+            btnPickPastFrom.text = if (!userPickedCustomPastDate && fetched != null) {
+                DemoModeHelper.str(context, R.string.past_fetch_fetched_until, fetched.format(pastDateFmt))
+            } else {
+                DemoModeHelper.str(context, R.string.past_fetch_from_btn, selectedPastFromDate.format(pastDateFmt))
+            }
+        }
+
         fun applyPastFetchUiState(state: ShiftSyncCoordinator.PastFetchUiState) {
             if (isDialogDismissedProvider()) return
             lastPastFetchState = state
+            updatePastFromButtonLabel()
             val fetchedLine = formatFetchedUntilLine()
             when (state.status) {
                 ShiftSyncCoordinator.PastFetchStatus.IDLE -> {
                     btnPickPastFrom.isEnabled = true
                     btnRunPastFetch.text = DemoModeHelper.str(context, R.string.past_fetch_run_btn)
                     styleRunPastFetchColors(themeInfoBg, themeInfoBd, themeInfoFg)
-                    if (fetchedLine != null) {
+                    if (fetchedLine != null && userPickedCustomPastDate) {
                         pastFetchStatusTv.visibility = View.VISIBLE
                         pastFetchStatusTv.setTextColor(ui.mutedTextColor)
                         pastFetchStatusTv.text = fetchedLine
@@ -582,6 +676,8 @@ internal object SettingsConnectionTabBuilder {
                         } else {
                             DemoModeHelper.str(context, R.string.past_fetch_progress_comments)
                         }
+                    } else if (state.isFullHistoryScan) {
+                        DemoModeHelper.str(context, R.string.past_fetch_progress_months_open, state.done)
                     } else {
                         DemoModeHelper.str(context, R.string.past_fetch_progress_months, state.done, state.total)
                     }
@@ -647,6 +743,9 @@ internal object SettingsConnectionTabBuilder {
                 withContext(Dispatchers.Main) {
                     if (isDialogDismissedProvider()) return@withContext
                     earliestFetchedDate = earliest
+                    if (!userPickedCustomPastDate && earliest != null) {
+                        selectedPastFromDate = earliest
+                    }
                     applyPastFetchUiState(lastPastFetchState)
                 }
             }
@@ -655,9 +754,10 @@ internal object SettingsConnectionTabBuilder {
         val pastFetchUiListener: (ShiftSyncCoordinator.PastFetchUiState) -> Unit = { st ->
             pastFetchStatusTv.post {
                 applyPastFetchUiState(st)
-                if (st.status == ShiftSyncCoordinator.PastFetchStatus.DONE ||
-                    st.status == ShiftSyncCoordinator.PastFetchStatus.CANCELLED
-                ) {
+                if (st.status == ShiftSyncCoordinator.PastFetchStatus.DONE) {
+                    userPickedCustomPastDate = false
+                    refreshEarliestFetchedAsync()
+                } else if (st.status == ShiftSyncCoordinator.PastFetchStatus.CANCELLED) {
                     refreshEarliestFetchedAsync()
                 }
             }
@@ -714,7 +814,11 @@ internal object SettingsConnectionTabBuilder {
             val o = editOrg.text.toString().trim()
             val hasCreds = u.isNotEmpty() || p.isNotEmpty() || existingPasswordProvider().isNotEmpty()
             val isDemoCreds = o.isEmpty() || UrlNormalizer.isDemoInput(o) || DemoModeHelper.isDemoCredentials(o, u, p)
-            pastFetchCard.visibility = if (hasCreds && !isDemoCreds) View.VISIBLE else View.GONE
+            val nextPastVis = if (hasCreds && !isDemoCreds) View.VISIBLE else View.GONE
+            if (pastFetchCard.visibility != nextPastVis) {
+                UiStyleHelper.beginSmoothLayoutTransition(secConn, 155L)
+                pastFetchCard.visibility = nextPastVis
+            }
         }
         updatePastFetchVisibility()
         editOrg.doAfterTextChanged { updatePastFetchVisibility() }
@@ -934,6 +1038,34 @@ internal object SettingsConnectionTabBuilder {
             }
         }
 
+        val backupCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.backup_section_title))
+        backupCard.addView(TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.backup_section_desc)
+            textSize = 12.5f
+            setTextColor(ui.secondaryTextColor)
+            setPadding(0, 0, 0, ui.dp(8))
+        })
+        val btnExportBackup = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.backup_btn_export)
+            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                SettingsBackupManager.exportAndShareBackup(context)
+            }
+        }
+        backupCard.addView(btnExportBackup)
+        if (onImportBackup != null) {
+            val btnImportBackup = Button(context).apply {
+                text = DemoModeHelper.str(context, R.string.backup_btn_import)
+                ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeAccent)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    onImportBackup.invoke()
+                }
+            }
+            backupCard.addView(btnImportBackup)
+        }
+
         secConn.removeAllViews()
         secConn.addView(authCard)
         secConn.addView(salaryCard)
@@ -941,6 +1073,7 @@ internal object SettingsConnectionTabBuilder {
         secConn.addView(pastFetchCard)
         secConn.addView(bulletinsSettingsCard)
         secConn.addView(statusCard)
+        secConn.addView(backupCard)
         secConn.addView(
             btnDeleteAllData,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -966,6 +1099,7 @@ internal object SettingsConnectionTabBuilder {
             btnManageBulletins = btnManageBulletins,
             updateBulletinsButtonLabel = updateBulletinsButtonLabel,
             syncAuthAccountState = syncAuthAccountState,
+            pastFetchCard = pastFetchCard,
             cancelPastFetchJob = { ShiftSyncCoordinator.removePastFetchListener(pastFetchUiListener) },
             cancelTestCredentialsJob = { testCredentialsJob?.cancel() }
         )

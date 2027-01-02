@@ -1,32 +1,24 @@
 # Muutosloki – Numeron Vuorovahti
 
-Tähän tiedostoon kootaan sovelluksen keskeisimmät uudistukset Google Play -kaupan *Uutta tässä versiossa* -tekstejä varten (enintään 500 merkkiä / kieli). Uusin julkaisu pidetään aina ylimpänä.
+Tähän tiedostoon kootaan sovelluksen keskeisimmät uudistukset ja korjaukset.
+
+---
+
+## Versio 3.2.695
+
+* **Työehtosopimukset, työkokemus ja omat lisät:** Valitse haittatyölisien laskentaan **SOTE-TES / HYVTES / KVTES**, **SOSTES**, **TPTES** tai muokattavat **Omat lisät** (`%` tuntipalkasta tai kiinteä `€/h`; toimii myös pelkille lisätunneille ilman euroarvioita). Syötä **palvelusaika** (käyttöönotossa täysinä vuosina, palkka-asetuksissa päivälleen) automaattista lomarahaporrasta ja valinnaista peruspalkkaan lisättävää työkokemuslisää varten reaaliaikaisella tuntipalkkaesikatselulla.
+* **Palkka- ja verohistoria sekä tuloraja:** Aiempien vuosien palkkojen ja korotusten hallinta, vuosikohtainen veroprosenttihistoria, verokortin vuositulorajan seuranta ylitysennusteineen (myös PDF:ssä) sekä seuraavan vuoden verokortin ennakkosyöttö marras–joulukuussa, joulukuun muistutus sekä **työsuhde-edut** (esim. työsuhdepyörä, puhelin-, lataus- ja lounasetu voimassaoloaikoineen netto- ja tulorajalaskentaan).
+* **Toivepohjat ja nopeampi kalenteri:** Tallennettavat toivepohjat yhden napautuksen täyttöön, toivelomakkeen tilapalkista suora kalenterilinkitys korostuksella, ylärivin *Tänään*-paluupilleri, päiväsolun pitkä painallus pikatoiminnoille sekä vaakapyyhkäisy ja nuoliselaus kuukausi- ja jaksokortissa sekä vuosikoosteessa.
+* **Tilipäivämerkinnät ja yksiköiden yhdistäminen:** `€`-merkki maksupäiviin ja tilipäivämerkintä viikkonäkymään; yhdistetyt vanhat yksikkönimet toimivat nyt kaikissa näkymissä.
+* **Vuoden ja koko uran profiilikortit:** Profiilikortti nostettu vuosikoosteen kärkeen teemasävytetyllä taustalla ja animoiduilla maskoteilla, 12 tasapainotettua profiilia erottuvuuspisteytyksellä ja toistovähennyksellä (mukana pyhäpäivien ja viikonloppujen kokonaismäärät, urakoosteen varianssitasapainotus sekä *Absurdien uratilastojen* arkkityyppien tasapainotus) ja alkuvuoden mysteerikortti, joka paljastuu maaliskuusta alkaen vähintään 25 vuorolla.
+* **3-tasoinen työmatkakartta ja dynaaminen lähtöpiste:** Vuosi- ja Urakoosteen sekä jaettavan vuosikuvan työmatkakartta päättelee lähtökaupungin paikallisesti organisaation tai yksikkönimien kuntatunnistuksen perusteella (oletuksena Helsinki) ja laajenee automaattisesti kotimaasta Euroopan ja maailman kartalle maapallon kierroksineen.
+* **Vuosikooste, Urakooste ja leimaustarkkuus:** Alkuvuoden *Työn alla* -tila pikasiirtymällä edelliseen vuoteen, historiahakukehote (*Olen uusi / piilota* -ohituksella) Urakoosteessa ja Absurdeissa uratilastoissa, pysyvä paikallinen leimausarkisto (`vv_stamp_archive.json`) ja leimaustarkkuus (±5 min, näytetään vähintään 15 vuoron ja 24 leimauksen otannalla), vahvin ja kevyin 3 viikon jakso, palkkakehityskaavio (ml. keskimääräinen vuosikasvu `%/v`), koko uran euroarviot ja palkkatulot samojen kuukausien vuosivertailulla (`+ / − €`), vaihdettava vuosikaavion mittari (*Työtunnit* / *Lisätunnit* / *Sairauspäivät* / *Tulot €*) sekä työmatkakartan kokonaiskilometrit.
+* **Nopeampi kirjautuminen, pikaleimaus ja HTTP/2-verkkoyhteys:** Verkkoliikenne siirretty OkHttp:lle (HTTP/2, yhteyspooli ja keep-alive), kirjautumisen ylimääräinen kielipyyntö ja raskas HTML-jäsennys karsittu, pikaleimaus hyödyntää esilämmitettyä istuntoa ja kuittaa leimauksen heti ilman historiarivien odotusta, ja etusivu hakee tiedotteet rinnakkain.
+* **Selkeämpi valikko, asetukset, kielihuolto ja ulkoasu:** Päävalikkoa tiivistetty (*Palkka ja lisät* löytyy yhtenäisenä sisäkorttina kohdasta *Asetukset → Yleiset*, varmuuskopiointi siirretty *Yleiset*-välilehdelle ja kalenteriasetusten järjestys selkeytetty), koko sovelluksen kielihuolto ja yhtenäinen *yksikkö*-terminologia (FI/EN), leimauskortin kommentit koko kortin leveydellä, korttikulmat ja -välit yhtenäistetty kautta sovelluksen, sulavammat siirtymäanimaatiot sekä käyttöönoton laajennettu vuorohistorian haku (kuluva vuosi + 2 edellistä).
 
 ---
 
 ## Versio 3.2.645
-
-### Google Play – Suomi (485 merkkiä)
-
-```text
-• Nettoarviot: valinnainen veroprosentti, lakisääteiset sivukulut ja AY-/kassamaksu (% tai €/kk).
-• Palkanmaksupäivä ja lisien maksuaikataulu (ml. jaksopoikkeukset) sekä arvioitu tili ja KTA.
-• Vuosikoosteeseen arvio pidätyksistä ja netosta huomautuksineen myös PDF-vientiin.
-• Sujuvampi käyttöönotto: Jatka testaa tunnukset, hakee toiveet valmiiksi ja tiivistää palkkavaiheen.
-• Palkka ja lisät päävalikkoon ja Yleiset-välilehdelle, kuluvan vuoden huvirahalaskuri sekä bugikorjauksia.
-```
-
-### Google Play – English (459 characters)
-
-```text
-• Net estimates: optional tax rate, statutory deductions & union/fund fee (% or €/mo).
-• Payday & allowance payout schedule (incl. period overrides) with estimated payout & hourly average.
-• Yearly report gains estimated deductions & net with caveats, also in PDF export.
-• Smoother setup: Next verifies login, prefetches requests & folds advanced salary options.
-• Salary settings moved to main menu & General tab, current-year fun money counter & bug fixes.
-```
-
-### Tarkempi muutoslista
 
 * **Nettoarviot ja pidätykset:** Valinnainen veroprosentti, lakisääteiset sivukulut (TyEL, työttömyysvakuutus, päivärahamaksu) sekä AY- tai kassamaksu prosenttina (`%`) tai kiinteänä kuukausimaksuna (`€/kk`).
 * **Palkanmaksupäivä ja lisien maksuaikataulu:** Valitse palkanmaksupäivä (`15. pv`, `Kuun loppu` tai oma päivä) ja 3 viikon jaksojen maksuaikataulu (kolme sääntöä + jaksokohtaiset poikkeukset esim. vuodenvaihteen erillisajoihin). Viikonlopulle tai arkipyhälle osuva maksupäivä siirtyy edeltävälle pankkipäivälle.
@@ -38,15 +30,7 @@ Tähän tiedostoon kootaan sovelluksen keskeisimmät uudistukset Google Play -ka
 
 ---
 
-## Versio 3.2.636 (Edellinen Google Play -julkaisu)
-
-### Google Play – Suomi (418 merkkiä)
-
-```text
-Numeron Vuorovahti 3.2.636 tuo kattavan käyttöönottoapurin, keskitetyn palkka-, lisä-, ylityö- ja loma-arvioiden hallinnan (ml. osa-aikainen työaikaprosentti ja tuntipoikkeamahuomautukset), peräkkäisten vuoronpätkien yhdistämisen, työpisteiden automaattisen rikastuksen vuosikoosteisiin sekä uusia saavutusmitaleja ja 7 päivän viikkowidgetin. Lisäksi varmuuskopion parannuksia, bugikorjauksia ja teknisiä optimointeja.
-```
-
-### Keskeiset uudistukset
+## Versio 3.2.636
 
 * **Käyttöönottoapuri:** Kattava vaiheittainen opastus sovelluksen alkuasetusten läpikäyntiin.
 * **Palkka-, lisä-, ylityö- ja loma-arviot:** Keskitetty hallinta asetuksissa, tuki osa-aikaiselle työaikaprosentille ja automaattiset huomautukset jaksotuntien poikkeamista.

@@ -30,6 +30,11 @@ class BackgroundSyncWorker(
             return@withContext Result.success()
         }
 
+        try {
+            ShiftNotificationHelper.maybeShowDecemberTaxCardReminderNotification(appContext)
+        } catch (_: Exception) {
+        }
+
         val prefs = appContext.numeronPrefs()
         val rawUser = SecureCredentialManager.getUsername(appContext) ?: ""
         val rawPass = SecureCredentialManager.getPassword(appContext) ?: ""

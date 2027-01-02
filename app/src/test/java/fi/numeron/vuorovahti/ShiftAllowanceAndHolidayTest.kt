@@ -758,4 +758,773 @@ class ShiftAllowanceAndHolidayTest {
             )
         )
     }
+
+    @Test
+    fun resolvePaydayDatesForRangePure_includesMainAndOverridePayouts() {
+        val anchor = LocalDate.of(2026, 12, 28)
+        val overrides = mapOf(LocalDate.of(2026, 11, 16) to LocalDate.of(2026, 12, 31))
+        val dates = ShiftAllowanceHelper.resolvePaydayDatesForRangePure(
+            rangeStart = LocalDate.of(2026, 12, 1),
+            rangeEnd = LocalDate.of(2026, 12, 31),
+            anchorMonday = anchor,
+            paydayDay = 15,
+            payoutRule = ShiftAllowanceHelper.PAYOUT_RULE_NEXT_MONTH_PAYDAY,
+            overrides = overrides
+        )
+        assertTrue(LocalDate.of(2026, 12, 15) in dates)
+        assertTrue(LocalDate.of(2026, 12, 31) in dates)
+    }
+    @Test
+    fun computeCategoryStreaksAndPeriodStatsPure_detectsStreaksAndExtremes() {
+        fun mkShift(sH: Int, eH: Int) = CalendarDisplayShift(
+            startText = "%02d:00".format(sH),
+            endText = "%02d:00".format(eH),
+            startMinutes = sH * 60,
+            endMinutes = eH * 60,
+            location = "Osasto A",
+            shiftName = "Vuoro",
+            role = "",
+            rawTitle = "Vuoro"
+        )
+        fun mkDay(d: LocalDate, sH: Int, eH: Int) = d to CalendarDisplayDay(
+            date = d,
+            shifts = listOf(mkShift(sH, eH)),
+            absences = emptyList(),
+            requests = emptyList(),
+            hasCommentCircle = false
+        )
+        // Anchor: 2026-01-05 (Mon) -> P1: 5.1.-25.1., P2: 26.1.-15.2.
+        val anchor = LocalDate.of(2026, 1, 5)
+        val dayMap = mapOf(
+            // 3 consecutive morning shifts in P1
+            mkDay(LocalDate.of(2026, 1, 5), 7, 15),
+            mkDay(LocalDate.of(2026, 1, 6), 7, 15),
+            mkDay(LocalDate.of(2026, 1, 7), 7, 15),
+            // 2 consecutive night shifts in P1
+            mkDay(LocalDate.of(2026, 1, 10), 21, 7),
+            mkDay(LocalDate.of(2026, 1, 11), 21, 7),
+            // 2 consecutive evening shifts in P2 (lighter period)
+            mkDay(LocalDate.of(2026, 1, 28), 13, 21),
+            mkDay(LocalDate.of(2026, 1, 29), 13, 21),
+            // Cover February so P2 end month is covered
+            mkDay(LocalDate.of(2026, 2, 2), 7, 15)
+        )
+        val (mS, eS, nS) = YearlyFunStatsHelper.computeCategoryStreaksPure(
+            year = 2026,
+            allDays = dayMap,
+            streakLimitDate = LocalDate.of(2026, 12, 31)
+        )
+        assertEquals(3, mS?.days)
+        assertEquals(2, eS?.days)
+        assertEquals(2, nS?.days)
+
+        val (strong, light, maxSh) = YearlyFunStatsHelper.computePeriodStatsPure(
+            year = 2026,
+            allDays = dayMap,
+            anchorMonday = anchor,
+            streakLimitDate = LocalDate.of(2026, 12, 31)
+        )
+        assertEquals(LocalDate.of(2026, 1, 5), strong?.periodStart)
+        assertEquals(5, strong?.shiftCount)
+        assertEquals(LocalDate.of(2026, 1, 26), light?.periodStart)
+        assertEquals(3, light?.shiftCount)
+        assertEquals(5, maxSh?.shiftCount)
+    }
+    @Test
+    fun computeStampAccuracyPure_calculatesOnTimeAndDeltas() {
+        val mShift = CalendarDisplayShift(
+            startText = "07:00",
+            endText = "15:00",
+            startMinutes = 7 * 60,
+            endMinutes = 15 * 60,
+            location = "Osasto A",
+            shiftName = "Aamu",
+            role = "",
+            rawTitle = "Aamu"
+        )
+        val allDays = mapOf(
+            LocalDate.of(2026, 3, 2) to CalendarDisplayDay(LocalDate.of(2026, 3, 2), listOf(mShift), emptyList(), emptyList(), false),
+            LocalDate.of(2026, 3, 3) to CalendarDisplayDay(LocalDate.of(2026, 3, 3), listOf(mShift), emptyList(), emptyList(), false)
+        )
+        val stamps = listOf(
+            StampHistoryRow("1", "02.03.2026", "06:58", "Sisään", true, ""),
+            StampHistoryRow("2", "02.03.2026", "15:02", "Ulos", false, ""),
+            StampHistoryRow("3", "03.03.2026", "06:52", "Sisään", true, ""),
+            StampHistoryRow("4", "03.03.2026", "15:00", "Ulos", false, "")
+        )
+        val acc = YearlyInsightsHelper.computeStampAccuracyPure(2026, allDays, stamps, helsinkiZone, minMatchedShifts = 2, minStampsCompared = 2)
+        assertNotNull(acc)
+        assertEquals(2, acc!!.matchedShifts)
+        assertEquals(4, acc.totalStampsCompared)
+        assertEquals(3, acc.onTimeCount)
+        assertEquals(75, acc.onTimePercent)
+        assertEquals(-5.0, acc.avgStartDeltaMinutes!!, 0.01)
+        assertEquals(1.0, acc.avgEndDeltaMinutes!!, 0.01)
+    }
+
+    @Test
+    fun resolvePaydayDatesForRangePure_omitsMainPaydayWhenExcludedForHourly() {
+        val anchor = LocalDate.of(2026, 12, 28)
+        val dates = ShiftAllowanceHelper.resolvePaydayDatesForRangePure(
+            rangeStart = LocalDate.of(2026, 12, 1),
+            rangeEnd = LocalDate.of(2026, 12, 31),
+            anchorMonday = anchor,
+            paydayDay = 15,
+            payoutRule = ShiftAllowanceHelper.PAYOUT_RULE_MONTH_END,
+            includeMainPaydayForMonth = { false }
+        )
+        assertFalse(LocalDate.of(2026, 12, 15) in dates)
+        assertTrue(LocalDate.of(2026, 12, 31) in dates)
+    }
+    @Test
+    fun computePeriodStatsPure_includesCrossYearPeriodInEndYear() {
+        val sh = CalendarDisplayShift("07:00", "15:00", 7 * 60, 15 * 60, "Osasto A", "Aamu", "", "Aamu")
+        fun mkDay(d: LocalDate) = d to CalendarDisplayDay(d, listOf(sh), emptyList(), emptyList(), false)
+        // Cross-year period: 2026-12-28 .. 2027-01-17 (ends in 2027)
+        val anchor = LocalDate.of(2026, 12, 28)
+        val dayMap = mapOf(
+            mkDay(LocalDate.of(2026, 12, 29)),
+            mkDay(LocalDate.of(2026, 12, 30)),
+            mkDay(LocalDate.of(2027, 1, 4)),
+            mkDay(LocalDate.of(2027, 1, 5))
+        )
+        val (strong, _, maxSh) = YearlyFunStatsHelper.computePeriodStatsPure(
+            year = 2027,
+            allDays = dayMap,
+            anchorMonday = anchor,
+            streakLimitDate = LocalDate.of(2027, 12, 31)
+        )
+        assertEquals(LocalDate.of(2026, 12, 28), strong?.periodStart)
+        assertEquals(4, maxSh?.shiftCount)
+    }
+    @Test
+    fun computeStampAccuracyPure_matchesMidnightStartClockInFromPrevEvening() {
+        val midnightShift = CalendarDisplayShift("00:00", "08:00", 0, 8 * 60, "Osasto A", "Yö", "", "Yö")
+        val allDays = mapOf(
+            LocalDate.of(2026, 1, 1) to CalendarDisplayDay(LocalDate.of(2026, 1, 1), listOf(midnightShift), emptyList(), emptyList(), false),
+            LocalDate.of(2026, 1, 2) to CalendarDisplayDay(LocalDate.of(2026, 1, 2), listOf(midnightShift), emptyList(), emptyList(), false)
+        )
+        val stamps = listOf(
+            StampHistoryRow("1", "31.12.2025", "23:56", "Sisään", true, ""),
+            StampHistoryRow("2", "01.01.2026", "23:58", "Sisään", true, "")
+        )
+        val acc = YearlyInsightsHelper.computeStampAccuracyPure(2026, allDays, stamps, helsinkiZone, minMatchedShifts = 2, minStampsCompared = 2)
+        assertNotNull(acc)
+        assertEquals(2, acc!!.matchedShifts)
+        assertEquals(100, acc.onTimePercent)
+        assertEquals(-3.0, acc.avgStartDeltaMinutes!!, 0.01)
+    }
+    @Test
+    fun computeHourlyMinutes_aggregatesShiftHoursAcrossMidnight() {
+        val nightShift = CalendarDisplayShift("22:00", "02:00", 22 * 60, 2 * 60, "Osasto A", "Yö", "", "Yö")
+        val allDays = mapOf(
+            LocalDate.of(2026, 5, 1) to CalendarDisplayDay(LocalDate.of(2026, 5, 1), listOf(nightShift), emptyList(), emptyList(), false)
+        )
+        val hm = YearlyInsightsHelper.computeHourlyMinutes(allDays, 2026)
+        assertEquals(60, hm[22])
+        assertEquals(60, hm[23])
+        assertEquals(60, hm[0])
+        assertEquals(60, hm[1])
+        assertEquals(0, hm[2])
+    }
+
+    @Test
+    fun computeSalaryProgressionPure_handlesMonthlySingleAndMixed() {
+        // Yksi porras ei riitä kehityskäyrään
+        assertNull(
+            YearlyShowcaseHelper.computeSalaryProgressionPure(
+                listOf(SalaryHistoryEntry(LocalDate.of(1970, 1, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2600.0, 163))
+            )
+        )
+
+        // Kolme kuukausipalkkaporrasta (järjestämättömänä syötteenä)
+        val monthly = YearlyShowcaseHelper.computeSalaryProgressionPure(
+            listOf(
+                SalaryHistoryEntry(LocalDate.of(2025, 6, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2950.0, 163),
+                SalaryHistoryEntry(LocalDate.of(1970, 1, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2500.0, 163),
+                SalaryHistoryEntry(LocalDate.of(2024, 6, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2750.0, 163)
+            )
+        )
+        assertNotNull(monthly)
+        assertFalse(monthly!!.isHourlyBasis)
+        assertFalse(monthly.isMixedMode)
+        assertEquals(3, monthly.steps.size)
+        assertEquals(2, monthly.raiseCount)
+        assertEquals(450.0, monthly.totalDeltaAmount, 0.01)
+        assertEquals(18.0, monthly.totalDeltaPercent!!, 0.01)
+        assertNull(monthly.steps[0].deltaAmount)
+        assertEquals(250.0, monthly.steps[1].deltaAmount!!, 0.01)
+        assertEquals(10.0, monthly.steps[1].deltaPercent!!, 0.01)
+
+        // Sekatila (tuntipalkka -> kuukausipalkka) vertaillaan tuntipalkkana
+        val mixed = YearlyShowcaseHelper.computeSalaryProgressionPure(
+            listOf(
+                SalaryHistoryEntry(LocalDate.of(2023, 1, 1), ShiftAllowanceHelper.SALARY_MODE_HOURLY, 15.0, 163),
+                SalaryHistoryEntry(LocalDate.of(2025, 1, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2934.0, 163)
+            )
+        )
+        assertNotNull(mixed)
+        assertTrue(mixed!!.isHourlyBasis)
+        assertTrue(mixed.isMixedMode)
+        assertEquals(15.0, mixed.firstComparable, 0.01)
+        assertEquals(18.0, mixed.latestComparable, 0.01)
+        assertEquals(3.0, mixed.totalDeltaAmount, 0.01)
+        assertEquals(20.0, mixed.totalDeltaPercent!!, 0.01)
+    }
+
+    @Test
+    fun taxHistory_enforcesCurrentYearOnlyAnd45PercentPastCoverage() {
+        val today = LocalDate.of(2026, 12, 30)
+        val entries = listOf(
+            // 2024: alkaa 1.8.2024 -> 153 / 366 = 41.8 % (<= 45 %) -> vain brutto
+            TaxHistoryEntry(LocalDate.of(2024, 8, 1), 22.0),
+            // 2025: alkaa 1.7.2025 -> 184 / 365 = 50.4 % (> 45 %) -> netto sallittu
+            TaxHistoryEntry(LocalDate.of(2025, 7, 1), 20.0),
+            // 2026: kuluva vuosi kahdella portaalla
+            TaxHistoryEntry(LocalDate.of(2026, 1, 1), 18.0),
+            TaxHistoryEntry(LocalDate.of(2026, 7, 1), 22.0)
+        )
+
+        // 2024: alle 45 % -> ei nettoarviota vuodelle eikä yksittäiselle päivälle
+        val cov2024 = ShiftAllowanceHelper.computeYearlyTaxCoveragePure(entries, 2024, today)
+        assertFalse(cov2024.isSufficientForNet)
+        assertNull(ShiftAllowanceHelper.resolveTaxPercentForDatePure(entries, LocalDate.of(2024, 10, 15), today))
+
+        // 2025: yli 45 % -> netto sallittu, 1.7. alkaen 20 %, ennen sitä null
+        val cov2025 = ShiftAllowanceHelper.computeYearlyTaxCoveragePure(entries, 2025, today)
+        assertTrue(cov2025.isSufficientForNet)
+        assertEquals(20.0, cov2025.weightedAverageTaxPercent!!, 0.01)
+        assertNull(ShiftAllowanceHelper.resolveTaxPercentForDatePure(entries, LocalDate.of(2025, 5, 15), today))
+        assertEquals(20.0, ShiftAllowanceHelper.resolveTaxPercentForDatePure(entries, LocalDate.of(2025, 9, 15), today)!!, 0.01)
+
+        // 2026: kuluva vuosi -> painotettu keskiarvo ja päiväkohtainen haku toimivat
+        val cov2026 = ShiftAllowanceHelper.computeYearlyTaxCoveragePure(entries, 2026, today)
+        assertTrue(cov2026.isSufficientForNet)
+        assertEquals(18.0, ShiftAllowanceHelper.resolveTaxPercentForDatePure(entries, LocalDate.of(2026, 3, 15), today)!!, 0.01)
+        assertEquals(22.0, ShiftAllowanceHelper.resolveTaxPercentForDatePure(entries, LocalDate.of(2026, 11, 15), today)!!, 0.01)
+
+        // 2027: 2026 veroprosentti EI valu seuraavalle vuodelle
+        assertNull(ShiftAllowanceHelper.resolveTaxPercentForDatePure(entries, LocalDate.of(2027, 1, 15), today))
+        val cov2027 = ShiftAllowanceHelper.computeYearlyTaxCoveragePure(entries, 2027, today)
+        assertFalse(cov2027.isSufficientForNet)
+
+        // Legacy-fallback kohdistuu vain kuluvalle vuodelle
+        val legacy = ShiftAllowanceHelper.applyLegacyTaxFallback(emptyList(), 21.5, today)
+        assertEquals(1, legacy.size)
+        assertEquals(LocalDate.of(2026, 1, 1), legacy[0].effectiveFrom)
+        assertNull(ShiftAllowanceHelper.resolveTaxPercentForDatePure(legacy, LocalDate.of(2025, 12, 15), today))
+    }
+
+    @Test
+    fun computeProratedMonthlySalaryValuePure_proratesMidMonthRaiseAndModeSwitch() {
+        val hist = listOf(
+            SalaryHistoryEntry(LocalDate.of(1970, 1, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2500.0, 163),
+            SalaryHistoryEntry(LocalDate.of(2025, 6, 15), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2800.0, 163),
+            SalaryHistoryEntry(LocalDate.of(2026, 4, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2950.0, 163)
+        )
+        // Toukokuu 2025: pelkkä vanha palkka
+        assertEquals(
+            2500.0,
+            ShiftAllowanceHelper.computeProratedMonthlySalaryValuePure(hist, YearMonth.of(2025, 5))!!,
+            0.01
+        )
+        // Kesäkuu 2025 (30 pv): 14 pv × 2500 + 16 pv × 2800 = 79 800 / 30 = 2660.0
+        assertEquals(
+            2660.0,
+            ShiftAllowanceHelper.computeProratedMonthlySalaryValuePure(hist, YearMonth.of(2025, 6))!!,
+            0.01
+        )
+        // Huhtikuu 2026: uusi palkka kuun 1. päivästä alkaen
+        assertEquals(
+            2950.0,
+            ShiftAllowanceHelper.computeProratedMonthlySalaryValuePure(hist, YearMonth.of(2026, 4))!!,
+            0.01
+        )
+        // Palkkamuodon vaihdos kesken kuun (tunti -> kuukausi 16.6. alkaen: 15/30 kuukaudesta)
+        val switchHist = listOf(
+            SalaryHistoryEntry(LocalDate.of(2025, 1, 1), ShiftAllowanceHelper.SALARY_MODE_HOURLY, 16.0, 163),
+            SalaryHistoryEntry(LocalDate.of(2025, 6, 16), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 3000.0, 163)
+        )
+        assertNull(ShiftAllowanceHelper.computeProratedMonthlySalaryValuePure(switchHist, YearMonth.of(2025, 5)))
+        assertEquals(
+            1500.0,
+            ShiftAllowanceHelper.computeProratedMonthlySalaryValuePure(switchHist, YearMonth.of(2025, 6))!!,
+            0.01
+        )
+    }
+
+    @Test
+    fun computeTaxIncomeLimitProgressPure_tracksPaceAndExceedance() {
+        val proj = ShiftAllowanceHelper.computeTaxIncomeLimitProgressPure(
+            annualGrossEuros = 24000.0,
+            limitEuros = 36000.0,
+            coveredMonths = 6,
+            isCurrentYear = true
+        )!!
+        assertEquals(12000.0, proj.remainingEuros, 0.01)
+        assertEquals(48000.0, proj.projectedFullYearGrossEuros!!, 0.01)
+        assertEquals(9, proj.projectedExceedMonth)
+
+        val over = ShiftAllowanceHelper.computeTaxIncomeLimitProgressPure(
+            annualGrossEuros = 38500.0,
+            limitEuros = 36000.0,
+            coveredMonths = 11,
+            isCurrentYear = true
+        )!!
+        assertEquals(-2500.0, over.remainingEuros, 0.01)
+        assertNull(over.projectedExceedMonth)
+
+        val safe = ShiftAllowanceHelper.computeTaxIncomeLimitProgressPure(
+            annualGrossEuros = 15000.0,
+            limitEuros = 36000.0,
+            coveredMonths = 6,
+            isCurrentYear = true
+        )!!
+        assertEquals(30000.0, safe.projectedFullYearGrossEuros!!, 0.01)
+        assertNull(safe.projectedExceedMonth)
+    }
+
+    @Test
+    fun computeTaxIncomeLimitProgressPure_separatesOneOffHolidayBonusFromMonthlyPace() {
+        // Heinäkuu (7 kk): 7 x 3000 € peruspalkka + 1800 € kertaluonteinen lomaraha = 22 800 €
+        // Oikea vuosiennuste = 36 000 + 1800 = 37 800 € (ei 22 800 / 7 * 12 = 39 086 €)
+        val postBonus = ShiftAllowanceHelper.computeTaxIncomeLimitProgressPure(
+            annualGrossEuros = 22800.0,
+            limitEuros = 38000.0,
+            coveredMonths = 7,
+            isCurrentYear = true,
+            oneOffHolidayBonusIncludedEuros = 1800.0,
+            annualHolidayBonusEstimateEuros = 1800.0,
+            holidayBonusPayoutMonth = 7
+        )!!
+        assertEquals(37800.0, postBonus.projectedFullYearGrossEuros!!, 0.01)
+        assertNull(postBonus.projectedExceedMonth)
+
+        // Toukokuu (5 kk) ennen heinäkuun lomarahaa: 5 x 3000 € = 15 000 €, lomaraha 2000 € heinäkuussa
+        // Vuosiennuste = 36 000 + 2000 = 38 000 € -> ylittää 37 000 € rajan joulukuussa (kk 12)
+        val preBonus = ShiftAllowanceHelper.computeTaxIncomeLimitProgressPure(
+            annualGrossEuros = 15000.0,
+            limitEuros = 37000.0,
+            coveredMonths = 5,
+            isCurrentYear = true,
+            oneOffHolidayBonusIncludedEuros = 0.0,
+            annualHolidayBonusEstimateEuros = 2000.0,
+            holidayBonusPayoutMonth = 7
+        )!!
+        assertEquals(38000.0, preBonus.projectedFullYearGrossEuros!!, 0.01)
+        assertEquals(12, preBonus.projectedExceedMonth)
+    }
+
+    @Test
+    fun clearPrefKeyLists_protectTaxAndPaydayAndClearTaxHistory() {
+        val ovKeys = ShiftAllowanceHelper.PERIOD_WORK_PERCENT_OVERRIDE_PREF_KEYS
+        assertTrue(PrefKeys.ALLOWANCE_PERIOD_WORK_PERCENT_JSON in ovKeys)
+        assertFalse(PrefKeys.ALLOWANCE_PAYDAY_DAY in ovKeys)
+        assertFalse(PrefKeys.ALLOWANCE_TAX_PERCENT in ovKeys)
+        assertFalse(PrefKeys.ALLOWANCE_WORK_PERCENT_HISTORY_JSON in ovKeys)
+
+        val allKeys = ShiftAllowanceHelper.SALARY_SETTINGS_CLEAR_PREF_KEYS
+        assertTrue(PrefKeys.ALLOWANCE_TAX_HISTORY_JSON in allKeys)
+        assertTrue(PrefKeys.ALLOWANCE_TAX_INCOME_LIMIT_EUROS in allKeys)
+    }
+
+    @Test
+    fun nextYearTaxCard_opensInNovemberAndAppliesToNextYearDatesOnly() {
+        assertFalse(ShiftAllowanceHelper.canEnterNextYearTaxCard(LocalDate.of(2026, 10, 31)))
+        assertEquals(2026, ShiftAllowanceHelper.maxAllowedTaxCardYear(LocalDate.of(2026, 10, 31)))
+        assertTrue(ShiftAllowanceHelper.canEnterNextYearTaxCard(LocalDate.of(2026, 11, 1)))
+        assertEquals(2027, ShiftAllowanceHelper.maxAllowedTaxCardYear(LocalDate.of(2026, 11, 1)))
+        assertTrue(ShiftAllowanceHelper.canEnterNextYearTaxCard(LocalDate.of(2026, 12, 30)))
+
+        val entries = listOf(
+            TaxHistoryEntry(LocalDate.of(2026, 1, 1), 20.0),
+            TaxHistoryEntry(LocalDate.of(2027, 1, 1), 18.5)
+        )
+        val novToday = LocalDate.of(2026, 11, 15)
+        assertEquals(20.0, ShiftAllowanceHelper.resolveTaxPercentForDatePure(entries, novToday, novToday)!!, 0.001)
+        assertEquals(20.0, ShiftAllowanceHelper.resolveTaxPercentForDatePure(entries, LocalDate.of(2026, 12, 31), novToday)!!, 0.001)
+        assertEquals(18.5, ShiftAllowanceHelper.resolveTaxPercentForDatePure(entries, LocalDate.of(2027, 1, 15), novToday)!!, 0.001)
+        assertTrue(ShiftAllowanceHelper.computeYearlyTaxCoveragePure(entries, 2027, novToday).isSufficientForNet)
+
+        val serialized = ShiftAllowanceHelper.serializeTaxIncomeLimitsMapPure(mapOf(2026 to 36000.0, 2027 to 41500.0))
+        val parsed = ShiftAllowanceHelper.parseTaxIncomeLimitsMapPure(serialized)
+        assertEquals(36000.0, parsed[2026]!!, 0.01)
+        assertEquals(41500.0, parsed[2027]!!, 0.01)
+    }
+
+    @Test
+    fun tesProfilesAndCustomAllowances_computeWindowsRatesAndDecPushCorrectly() {
+        val sat = LocalDate.of(2026, 12, 12)
+        val satShift = CalendarDisplayShift("06:00", "22:00", 6 * 60, 22 * 60, "Osasto A", "Pitkä", "Hoitaja", "Osasto A")
+        val satMap = mapOf(sat to CalendarDisplayDay(sat, listOf(satShift), emptyList(), emptyList(), false))
+
+        // SOSTES: ilta 18-21 (3h), yö 21-06 (1h klo 21-22), la 06-20 (14h), aatto 20-24 (2h)
+        val sostesRules = ShiftAllowanceHelper.presetRulesForProfile(ShiftAllowanceHelper.TES_PROFILE_SOSTES)
+        val sostesSum = ShiftAllowanceHelper.computeRangeAllowances(sat, sat, satMap, helsinkiZone, sostesRules)
+        assertEquals(180, sostesSum.eveningMinutes)
+        assertEquals(60, sostesSum.nightMinutes)
+        assertEquals(14 * 60, sostesSum.saturdayMinutes)
+        assertEquals(120, sostesSum.sundayMinutes)
+        assertEquals(6900, sostesRules.fullPeriodRegularMinutes)
+        assertEquals(460, sostesRules.holidayReductionMinutes)
+
+        // TPTES: ilta 18-22 (4h), yö 22-07 (1h klo 06-07), la 07-18 (11h), aatto 18-24 (4h), yöprosentti 45 %
+        val tptesRules = ShiftAllowanceHelper.presetRulesForProfile(ShiftAllowanceHelper.TES_PROFILE_TPTES)
+        val tptesSum = ShiftAllowanceHelper.computeRangeAllowances(sat, sat, satMap, helsinkiZone, tptesRules)
+        assertEquals(240, tptesSum.eveningMinutes)
+        assertEquals(60, tptesSum.nightMinutes)
+        assertEquals(11 * 60, tptesSum.saturdayMinutes)
+        assertEquals(240, tptesSum.sundayMinutes)
+        assertEquals(45.0, tptesRules.nightRate, 0.001)
+
+        // Jouluaatto (24.12.) koko päivä +100 % SOTE/SOSTES/TPTES-säännöillä
+        val xmasEve = LocalDate.of(2026, 12, 24)
+        val xmasDayShift = CalendarDisplayShift("07:00", "15:00", 7 * 60, 15 * 60, "Osasto A", "Aamu", "Hoitaja", "Osasto A")
+        val xmasMap = mapOf(xmasEve to CalendarDisplayDay(xmasEve, listOf(xmasDayShift), emptyList(), emptyList(), false))
+        val xmasSum = ShiftAllowanceHelper.computeRangeAllowances(xmasEve, xmasEve, xmasMap, helsinkiZone)
+        assertEquals(480, xmasSum.sundayMinutes)
+
+        // Omat lisät kiinteällä €/h -tilalla + serialisointi
+        val customEur = AllowanceTesRules(
+            profileKey = ShiftAllowanceHelper.TES_PROFILE_CUSTOM,
+            isCustom = true,
+            rateMode = ShiftAllowanceHelper.ALLOWANCE_RATE_MODE_EURO,
+            eveningStartHour = 18,
+            eveningEndHour = 24,
+            eveningRate = 1.33,
+            nightStartHour = 0,
+            nightEndHour = 6,
+            nightRate = 2.50,
+            saturdayStartHour = 13,
+            saturdayEndHour = 24,
+            saturdayRate = 0.0,
+            sundayRatePercent = 100.0,
+            eveStartHour = 24,
+            fullDayMajorEves = false,
+            fullPeriodRegularMinutes = ShiftAllowanceHelper.FULL_PERIOD_REGULAR_MINUTES,
+            holidayReductionMinutes = ShiftAllowanceHelper.ARKIPYHA_REDUCTION_MINUTES
+        )
+        val roundTrip = ShiftAllowanceHelper.parseCustomRulesPure(ShiftAllowanceHelper.serializeCustomRulesPure(customEur))!!
+        assertEquals(ShiftAllowanceHelper.ALLOWANCE_RATE_MODE_EURO, roundTrip.rateMode)
+        assertEquals(1.33, roundTrip.eveningRate, 0.001)
+        assertEquals(2.50, roundTrip.nightRate, 0.001)
+        assertEquals(0.0, roundTrip.saturdayRate, 0.001)
+        assertEquals(24, roundTrip.eveStartHour)
+        val customSum = ShiftAllowanceHelper.computeRangeAllowances(sat, sat, satMap, helsinkiZone, roundTrip)
+        assertEquals(240, customSum.eveningMinutes)
+        assertEquals(0, customSum.saturdayMinutes)
+        assertEquals(0, customSum.sundayMinutes)
+        assertEquals(5.32, ShiftAllowanceHelper.computeRuleAllowanceEurosPure(240, 18.0, 1.33, isEuroMode = true), 0.001)
+
+        // Joulukuun loppupuolen kertaluonteinen verokortin push-ilmoitus (15.-31.12.)
+        assertNull(ShiftNotificationHelper.shouldSendDecemberTaxCardReminderPure(LocalDate.of(2026, 12, 14), false, true, true, false, 0))
+        assertEquals(2027, ShiftNotificationHelper.shouldSendDecemberTaxCardReminderPure(LocalDate.of(2026, 12, 15), false, true, true, false, 0))
+        assertNull(ShiftNotificationHelper.shouldSendDecemberTaxCardReminderPure(LocalDate.of(2026, 12, 20), false, true, true, false, 2027))
+        assertNull(ShiftNotificationHelper.shouldSendDecemberTaxCardReminderPure(LocalDate.of(2026, 12, 20), false, true, true, true, 0))
+        assertNull(ShiftNotificationHelper.shouldSendDecemberTaxCardReminderPure(LocalDate.of(2026, 12, 20), false, true, false, false, 0))
+        assertNull(ShiftNotificationHelper.shouldSendDecemberTaxCardReminderPure(LocalDate.of(2026, 12, 20), true, true, true, false, 0))
+    }
+
+    @Test
+    fun computeCareerAllowanceEurosPure_handlesSingleExactAndInterpolatedHistory() {
+        val years = listOf(2022, 2023, 2024, 2025, 2026).map { y ->
+            YearlyShowcaseHelper.YearlyAllowanceInput(
+                year = y,
+                eveningMinutes = 600,
+                nightMinutes = 0,
+                saturdayMinutes = 0,
+                sundayMinutes = 600,
+                eveningEuros = 25.0,
+                nightEuros = 0.0,
+                saturdayEuros = 0.0,
+                sundayEuros = 170.0,
+                compensationCount = if (y == 2026) 1 else 0,
+                compensationTotalEuros = if (y == 2026) 100.0 else 0.0
+            )
+        }
+        val soteRules = ShiftAllowanceHelper.presetRulesForProfile(ShiftAllowanceHelper.TES_PROFILE_SOTE)
+
+        // 1) Vain yksi palkka monivuotisella uralla -> null (pysyy tuntinäkymässä)
+        assertNull(
+            YearlyShowcaseHelper.computeCareerAllowanceEurosPure(
+                yearlyInputs = years,
+                salaryHistory = listOf(SalaryHistoryEntry(LocalDate.of(1970, 1, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2950.0, 163)),
+                tesRules = soteRules,
+                currentYear = 2026
+            )
+        )
+
+        // 2) Kattava vuosittainen palkkahistoria -> EXACT_HISTORY (summaa tarkat vuosikoosteiden eurot + korvaukset)
+        val denseHistory = listOf(
+            SalaryHistoryEntry(LocalDate.of(2022, 1, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2500.0, 163),
+            SalaryHistoryEntry(LocalDate.of(2023, 6, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2620.0, 163),
+            SalaryHistoryEntry(LocalDate.of(2024, 6, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2750.0, 163),
+            SalaryHistoryEntry(LocalDate.of(2025, 6, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2860.0, 163),
+            SalaryHistoryEntry(LocalDate.of(2026, 6, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2950.0, 163)
+        )
+        val exact = YearlyShowcaseHelper.computeCareerAllowanceEurosPure(years, denseHistory, soteRules, currentYear = 2026)
+        assertNotNull(exact)
+        assertEquals(YearlyShowcaseHelper.CareerEuroMode.EXACT_HISTORY, exact!!.mode)
+        assertEquals(125.0, exact.eveningEuros, 0.01)
+        assertEquals(850.0, exact.sundayEuros, 0.01)
+        assertEquals(1, exact.compensationCount)
+        assertEquals(100.0, exact.compensationTotalEuros, 0.01)
+        assertEquals(1075.0, exact.combinedEuros, 0.01)
+
+        // 3) Alkupalkka (EPOCH) + viimeisin palkka -> INTERPOLATED_RAISES tasaisella vuotuisella korotuksella
+        val startAndLatest = listOf(
+            SalaryHistoryEntry(LocalDate.of(1970, 1, 1), ShiftAllowanceHelper.SALARY_MODE_HOURLY, 15.0, 163),
+            SalaryHistoryEntry(LocalDate.of(2026, 1, 1), ShiftAllowanceHelper.SALARY_MODE_HOURLY, 19.0, 163)
+        )
+        val interp = YearlyShowcaseHelper.computeCareerAllowanceEurosPure(years, startAndLatest, soteRules, currentYear = 2026)
+        assertNotNull(interp)
+        assertEquals(YearlyShowcaseHelper.CareerEuroMode.INTERPOLATED_RAISES, interp!!.mode)
+        assertNotNull(interp.annualizedRaisePercent)
+        // (19/15)^(1/4) - 1 ≈ +6.09 %/v
+        assertTrue(interp.annualizedRaisePercent!! in 5.8..6.4)
+        // 50 h sunnuntaita @ 15..19 €/h on tiukasti 750 € ja 950 € välissä
+        assertTrue(interp.sundayEuros > 780.0 && interp.sundayEuros < 920.0)
+        assertEquals(interp.totalAllowanceEuros + 100.0, interp.combinedEuros, 0.01)
+
+        // 4) Palkkakehityksen keskimääräinen vuosikasvu (CAGR)
+        val prog = YearlyShowcaseHelper.computeSalaryProgressionPure(startAndLatest, careerFirstYear = 2022)
+        assertNotNull(prog)
+        assertNotNull(prog!!.annualizedPercent)
+        assertTrue(prog.annualizedPercent!! in 5.8..6.4)
+    }
+
+    @Test
+    fun serviceTimeExperienceBonusAndCareerEarningsYoY_computeAccurately() {
+        // 1) Palvelusajan laskennallinen alkupäivä myös tulevaisuuden viitepäivästä ("15 v täyttyy 1.6.2027")
+        val derivedStart = ShiftAllowanceHelper.computeServiceStartFromDurationPure(LocalDate.of(2027, 6, 1), 15, 0)
+        assertEquals(LocalDate.of(2012, 6, 1), derivedStart)
+
+        // 2) Työkokemuslisän voimaantulo seuraavan kalenterikuukauden alusta (kuun 1. pv vs kesken kuun)
+        assertEquals(
+            LocalDate.of(2026, 9, 1),
+            ShiftAllowanceHelper.resolveExperienceBonusEffectiveDatePure(LocalDate.of(2021, 9, 1), 5)
+        )
+        assertEquals(
+            LocalDate.of(2026, 10, 1),
+            ShiftAllowanceHelper.resolveExperienceBonusEffectiveDatePure(LocalDate.of(2021, 9, 15), 5)
+        )
+        // SOTE 5 v (+3 %) & 10 v (+8 %), TPTES 4 v (+6 %) & 7 v (+11 %)
+        val sStart = LocalDate.of(2021, 9, 1)
+        assertEquals(0.0, ShiftAllowanceHelper.resolveExperienceBonusPercentPure(sStart, LocalDate.of(2026, 8, 31), ShiftAllowanceHelper.TES_PROFILE_SOTE, true), 0.001)
+        assertEquals(3.0, ShiftAllowanceHelper.resolveExperienceBonusPercentPure(sStart, LocalDate.of(2026, 9, 1), ShiftAllowanceHelper.TES_PROFILE_SOTE, true), 0.001)
+        assertEquals(8.0, ShiftAllowanceHelper.resolveExperienceBonusPercentPure(sStart, LocalDate.of(2031, 9, 1), ShiftAllowanceHelper.TES_PROFILE_SOTE, true), 0.001)
+        assertEquals(0.0, ShiftAllowanceHelper.resolveExperienceBonusPercentPure(sStart, LocalDate.of(2031, 9, 1), ShiftAllowanceHelper.TES_PROFILE_SOTE, false), 0.001)
+        assertEquals(6.0, ShiftAllowanceHelper.resolveExperienceBonusPercentPure(sStart, LocalDate.of(2025, 9, 1), ShiftAllowanceHelper.TES_PROFILE_TPTES, true), 0.001)
+        assertEquals(11.0, ShiftAllowanceHelper.resolveExperienceBonusPercentPure(sStart, LocalDate.of(2028, 9, 1), ShiftAllowanceHelper.TES_PROFILE_TPTES, true), 0.001)
+
+        // 3) Automaattinen lomarahaporras (vajaa 1. lomanmääräytymisvuosi, normaali 5 %, 15 v -> 6 %)
+        val r2022 = ShiftAllowanceHelper.resolveHolidayBonusRuleForYearPure(
+            ShiftAllowanceHelper.HOLIDAY_BONUS_AUTO,
+            LocalDate.of(2021, 9, 1),
+            2022,
+            ShiftAllowanceHelper.TES_PROFILE_SOTE
+        )
+        assertEquals(ShiftAllowanceHelper.HOLIDAY_BONUS_KT_4, r2022.effectiveMode)
+        assertEquals(7, r2022.creditMonths)
+
+        val r2023 = ShiftAllowanceHelper.resolveHolidayBonusRuleForYearPure(
+            ShiftAllowanceHelper.HOLIDAY_BONUS_AUTO,
+            LocalDate.of(2021, 9, 1),
+            2023,
+            ShiftAllowanceHelper.TES_PROFILE_SOTE
+        )
+        assertEquals(ShiftAllowanceHelper.HOLIDAY_BONUS_KT_5, r2023.effectiveMode)
+        assertEquals(12, r2023.creditMonths)
+        assertEquals(28, r2023.vacationDaysHint)
+
+        val r2027Long = ShiftAllowanceHelper.resolveHolidayBonusRuleForYearPure(
+            ShiftAllowanceHelper.HOLIDAY_BONUS_AUTO,
+            LocalDate.of(2012, 3, 1),
+            2027,
+            ShiftAllowanceHelper.TES_PROFILE_SOTE
+        )
+        assertEquals(ShiftAllowanceHelper.HOLIDAY_BONUS_KT_6, r2027Long.effectiveMode)
+        assertEquals(38, r2027Long.vacationDaysHint)
+
+        // 4) Fiksattu aukkojen tunnistus: 7 porrasta, vain 2022-2023 osuu aukkoon 10/2021-4/2024
+        val sevenSteps = listOf(
+            SalaryHistoryEntry(LocalDate.of(2021, 9, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2020.0, 163),
+            SalaryHistoryEntry(LocalDate.of(2021, 10, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2087.77, 163),
+            SalaryHistoryEntry(LocalDate.of(2024, 4, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2258.90, 163),
+            SalaryHistoryEntry(LocalDate.of(2024, 12, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2326.64, 163),
+            SalaryHistoryEntry(LocalDate.of(2025, 12, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2432.75, 163),
+            SalaryHistoryEntry(LocalDate.of(2026, 8, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2590.0, 163),
+            SalaryHistoryEntry(LocalDate.of(2026, 12, 1), ShiftAllowanceHelper.SALARY_MODE_MONTHLY, 2677.04, 163)
+        )
+        val allowInputs = (2021..2026).map { y ->
+            YearlyShowcaseHelper.YearlyAllowanceInput(y, 600, 0, 0, 600, 20.0, 0.0, 0.0, 150.0, 0, 0.0)
+        }
+        val gapEst = YearlyShowcaseHelper.computeCareerAllowanceEurosPure(allowInputs, sevenSteps, currentYear = 2026)!!
+        assertEquals(YearlyShowcaseHelper.CareerEuroMode.INTERPOLATED_RAISES, gapEst.mode)
+        assertEquals(listOf(2022, 2023), gapEst.interpolatedYears)
+        assertEquals(listOf("10/2021–4/2024"), gapEst.interpolatedGapLabels)
+
+        // 5) Koko uran palkkatulot & reilu samojen kuukausien vuosivertailu (+/- €)
+        val m2021Active = BooleanArray(12) { it >= 8 } // syys-joulu (4 kk)
+        val m2021Base = DoubleArray(12) { if (it >= 8) 2000.0 else 0.0 }
+        val m2021Allow = DoubleArray(12) { if (it >= 8) 300.0 else 0.0 }
+
+        val m2022Active = BooleanArray(12) { true } // kaikki 12 kk
+        val m2022Base = DoubleArray(12) { 2100.0 }
+        val m2022Allow = DoubleArray(12) { 350.0 }
+
+        val m2023Active = BooleanArray(12) { true }
+        val m2023Base = DoubleArray(12) { 2300.0 }
+        val m2023Allow = DoubleArray(12) { 400.0 }
+
+        val earnings = YearlyShowcaseHelper.computeCareerEarningsPure(
+            yearlyInputs = listOf(
+                YearlyShowcaseHelper.YearlyEarningsInput(2021, m2021Active, m2021Base, m2021Allow, 0.0, 0.0, 0.0, 7),
+                YearlyShowcaseHelper.YearlyEarningsInput(2022, m2022Active, m2022Base, m2022Allow, 200.0, 100.0, 1000.0, 7),
+                YearlyShowcaseHelper.YearlyEarningsInput(2023, m2023Active, m2023Base, m2023Allow, 300.0, 150.0, 1100.0, 7)
+            ),
+            today = LocalDate.of(2026, 12, 31)
+        )!!
+        assertEquals(28, earnings.totalCoveredMonths)
+        assertEquals(2, earnings.yearComparisons.size)
+        // 2023 vs 2022 = täysi vuosi (12 kk): (2300+400)*12 + 300+150+1100 = 33950 vs (2100+350)*12 + 200+100+1000 = 30700 -> +3250 €
+        val cmp23 = earnings.yearComparisons.first { it.curYear == 2023 }
+        assertTrue(cmp23.isFullYear)
+        assertEquals(3250.0, cmp23.deltaEuros, 0.01)
+        // 2022 vs 2021 = vain yhteiset 4 kk (syys-joulu): (2100+350)*4=9800 vs (2000+300)*4=9200 -> +600 €
+        val cmp22 = earnings.yearComparisons.first { it.curYear == 2022 }
+        assertFalse(cmp22.isFullYear)
+        assertEquals(listOf(9, 10, 11, 12), cmp22.commonMonths)
+        assertEquals(600.0, cmp22.deltaEuros, 0.01)
+    }
+
+    @Test
+    fun fringeBenefits_computeTaxFreeBikeTaxablePhoneAndNetDeductionsAccurately() {
+        val bike = FringeBenefitEntry(
+            id = "bike1",
+            name = "Työsuhdepyörä",
+            kind = ShiftAllowanceHelper.BENEFIT_KIND_TAX_FREE_DEDUCTION,
+            monthlyAmount = 100.0,
+            startDate = LocalDate.of(2025, 1, 1),
+            endDate = LocalDate.of(2026, 12, 31)
+        )
+        val phone = FringeBenefitEntry(
+            id = "phone1",
+            name = "Puhelinetu",
+            kind = ShiftAllowanceHelper.BENEFIT_KIND_TAXABLE_ON_TOP,
+            monthlyAmount = 20.0,
+            startDate = LocalDate.of(2026, 7, 1),
+            endDate = null
+        )
+        val lunch = FringeBenefitEntry(
+            id = "lunch1",
+            name = "Lounasetu",
+            kind = ShiftAllowanceHelper.BENEFIT_KIND_NET_DEDUCTION,
+            monthlyAmount = 50.0,
+            startDate = LocalDate.of(2026, 1, 1),
+            endDate = LocalDate.of(2026, 3, 31)
+        )
+
+        // Serialisointi + palautus
+        val parsed = ShiftAllowanceHelper.parseBenefitsPure(ShiftAllowanceHelper.serializeBenefitsPure(listOf(bike, phone, lunch)))
+        assertEquals(3, parsed.size)
+
+        // Kuukausikohtainen aktiivisuus (tammi: pyörä + lounas; heinä: pyörä + puhelin; 2027/1: vain puhelin)
+        val jan26 = ShiftAllowanceHelper.computeMonthlyBenefitsImpactPure(parsed, YearMonth.of(2026, 1))
+        assertEquals(100.0, jan26.taxFreeDeductionEuros, 0.001)
+        assertEquals(0.0, jan26.taxableOnTopEuros, 0.001)
+        assertEquals(50.0, jan26.netDeductionEuros, 0.001)
+
+        val jul26 = ShiftAllowanceHelper.computeMonthlyBenefitsImpactPure(parsed, YearMonth.of(2026, 7))
+        assertEquals(100.0, jul26.taxFreeDeductionEuros, 0.001)
+        assertEquals(20.0, jul26.taxableOnTopEuros, 0.001)
+        assertEquals(0.0, jul26.netDeductionEuros, 0.001)
+
+        val jan27 = ShiftAllowanceHelper.computeMonthlyBenefitsImpactPure(parsed, YearMonth.of(2027, 1))
+        assertEquals(0.0, jan27.taxFreeDeductionEuros, 0.001)
+        assertEquals(20.0, jan27.taxableOnTopEuros, 0.001)
+
+        // Vuositason laskenta: 32 194,05 € brutto - 1 200 € verovapaa pyörä = 30 994,05 € verotettava,
+        // mutta sivukulut (8,19 %) edelleen 32 194,05 € brutosta!
+        val all12 = BooleanArray(12) { true }
+        val yrImpact = ShiftAllowanceHelper.computeYearlyBenefitsImpactPure(listOf(bike), 2026, all12, 12)
+        assertEquals(1200.0, yrImpact.taxFreeDeductionEuros, 0.01)
+
+        val ded = ShiftAllowanceHelper.computeYearlyDeductionEstimatePure(
+            basePayEuros = 25583.85,
+            extrasAndVacationEuros = 6610.20,
+            taxPercent = 11.0,
+            includeStatutory = true,
+            statutoryPercent = 8.19,
+            unionMode = ShiftAllowanceHelper.UNION_FEE_MODE_PERCENT,
+            unionRateOrFixed = 0.87,
+            activeMonthsCount = 12,
+            coveredMonths = 12,
+            taxFreeBenefitsEuros = yrImpact.taxFreeDeductionEuros
+        )!!
+        assertEquals(32194.05, ded.annualGrossEuros, 0.01)
+        assertEquals(30994.05, ded.taxableAnnualIncomeEuros, 0.01)
+        assertEquals(30994.05 * 0.11, ded.taxEuros, 0.02)
+        assertEquals(32194.05 * 0.0819, ded.statutoryEuros, 0.02)
+        assertEquals(30994.05 * 0.0087, ded.unionEuros, 0.02)
+
+        // Veronalainen puhelinetu (+20 €/kk) nostaa veroja & sivukuluja mutta ei tuo rahaa tilille
+        val netWithoutPhone = ShiftAllowanceHelper.computeMonthlyNetWithBenefitsPure(
+            3000.0, 20.0, true, 8.0, ShiftAllowanceHelper.UNION_FEE_MODE_PERCENT, 0.0, BenefitsImpactSummary()
+        )
+        val netWithPhone = ShiftAllowanceHelper.computeMonthlyNetWithBenefitsPure(
+            3000.0, 20.0, true, 8.0, ShiftAllowanceHelper.UNION_FEE_MODE_PERCENT, 0.0, BenefitsImpactSummary(taxableOnTopEuros = 20.0)
+        )
+        assertEquals(20.0 * 0.28, netWithoutPhone - netWithPhone, 0.01)
+    }
+
+    @Test
+    fun resolveAllowancePayoutDatesPure_respectsCustomTesRules() {
+        val anchor = LocalDate.of(2026, 1, 5)
+        val shiftDate = LocalDate.of(2026, 1, 7)
+        val dayShift = CalendarDisplayShift(
+            startText = "09:00",
+            endText = "18:00",
+            startMinutes = 9 * 60,
+            endMinutes = 18 * 60,
+            location = "Osasto",
+            shiftName = "Päivä",
+            role = "",
+            rawTitle = "Päivä"
+        )
+        val dayMap = mapOf(
+            shiftDate to CalendarDisplayDay(
+                date = shiftDate,
+                shifts = listOf(dayShift),
+                absences = emptyList(),
+                requests = emptyList(),
+                hasCommentCircle = false
+            )
+        )
+        val defaultDates = ShiftAllowanceHelper.resolveAllowancePayoutDatesPure(
+            rangeStart = LocalDate.of(2026, 1, 1),
+            rangeEnd = LocalDate.of(2026, 1, 31),
+            anchorMonday = anchor,
+            paydayDay = 15,
+            payoutRule = ShiftAllowanceHelper.PAYOUT_RULE_NEXT_MONTH_PAYDAY,
+            dayMap = dayMap
+        )
+        assertTrue(defaultDates.isEmpty())
+
+        val customRules = ShiftAllowanceHelper.presetRulesForProfile(ShiftAllowanceHelper.TES_PROFILE_SOTE).copy(
+            profileKey = ShiftAllowanceHelper.TES_PROFILE_CUSTOM,
+            isCustom = true,
+            eveningStartHour = 17
+        )
+        val customDates = ShiftAllowanceHelper.resolveAllowancePayoutDatesPure(
+            rangeStart = LocalDate.of(2026, 1, 1),
+            rangeEnd = LocalDate.of(2026, 1, 31),
+            anchorMonday = anchor,
+            paydayDay = 15,
+            payoutRule = ShiftAllowanceHelper.PAYOUT_RULE_NEXT_MONTH_PAYDAY,
+            dayMap = dayMap,
+            rules = customRules
+        )
+        assertEquals(1, customDates.size)
+    }
 }

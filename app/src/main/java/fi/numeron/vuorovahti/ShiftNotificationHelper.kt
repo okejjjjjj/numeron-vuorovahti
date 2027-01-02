@@ -23,6 +23,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import java.util.concurrent.ConcurrentHashMap
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -831,5 +832,68 @@ internal object ShiftNotificationHelper {
             .setContentIntent(pi)
             .build()
         nm.notify(notifId, notif)
+    }
+
+    internal fun shouldSendDecemberTaxCardReminderPure(
+        today: LocalDate,
+        isDemo: Boolean,
+        salaryActive: Boolean,
+        hasCurrentYearTax: Boolean,
+        hasNextYearTax: Boolean,
+        lastNotifiedYear: Int
+    ): Int? {
+        if (isDemo || !salaryActive) return null
+        if (today.monthValue != 12 || today.dayOfMonth < 15) return null
+        val targetYear = today.year + 1
+        if (!hasCurrentYearTax || hasNextYearTax || lastNotifiedYear >= targetYear) return null
+        return targetYear
+    }
+
+    fun maybeShowDecemberTaxCardReminderNotification(
+        context: Context,
+        today: LocalDate = LocalDate.now()
+    ): Boolean {
+        val appCtx = context.applicationContext
+        val prefs = appCtx.numeronPrefs()
+        val isDemo = DemoModeHelper.isDemoEnabled(appCtx)
+        val salaryActive = ShiftAllowanceHelper.isSalaryEstimatesActive(appCtx)
+        val taxHist = if (salaryActive && !isDemo) ShiftAllowanceHelper.getTaxHistory(appCtx) else emptyList()
+        val targetYear = shouldSendDecemberTaxCardReminderPure(
+            today = today,
+            isDemo = isDemo,
+            salaryActive = salaryActive,
+            hasCurrentYearTax = taxHist.any { it.effectiveFrom.year == today.year },
+            hasNextYearTax = taxHist.any { it.effectiveFrom.year == today.year + 1 },
+            lastNotifiedYear = prefs.getInt(PrefKeys.TAX_CARD_REMINDER_NOTIFIED_YEAR, 0)
+        ) ?: return false
+        if (!canPostNotifications(appCtx)) return false
+
+        val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        ensureNotificationChannel(appCtx, nm)
+        val openIntent = Intent(appCtx, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("OPEN_SALARY_SETTINGS", true)
+            putExtra("EXPAND_TAX_CARD", true)
+        }
+        val pi = PendingIntent.getActivity(
+            appCtx,
+            ShiftReminderReceiver.NOTIF_ID_TAX_CARD_REMINDER,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val titleText = DemoModeHelper.str(appCtx, R.string.notif_tax_card_dec_title, targetYear)
+        val bodyText = DemoModeHelper.str(appCtx, R.string.notif_tax_card_dec_body, targetYear)
+        val notif = NotificationCompat.Builder(appCtx, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(titleText)
+            .setContentText(bodyText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        nm.notify(ShiftReminderReceiver.NOTIF_ID_TAX_CARD_REMINDER, notif)
+        prefs.edit().putInt(PrefKeys.TAX_CARD_REMINDER_NOTIFIED_YEAR, targetYear).apply()
+        return true
     }
 }

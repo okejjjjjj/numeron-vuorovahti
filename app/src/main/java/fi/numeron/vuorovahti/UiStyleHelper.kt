@@ -26,6 +26,8 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.transition.AutoTransition
+import android.transition.TransitionManager
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -41,6 +43,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
@@ -374,6 +377,23 @@ object UiStyleHelper {
     fun switchThumbOffHex(context: Context): String = if (isLight(context)) "#FFFFFF" else "#94A3B8"
     fun switchTrackOnHex(context: Context): String = if (isLight(context)) "#B8D6EA" else "#23415C"
     fun switchTrackOffHex(context: Context): String = if (isLight(context)) "#CBD5E1" else "#233040"
+
+    fun applySwitchTheme(context: Context, sw: Switch) {
+        sw.thumbTintList = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(
+                parseColorCached(accentHex(context)),
+                parseColorCached(switchThumbOffHex(context))
+            )
+        )
+        sw.trackTintList = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(
+                parseColorCached(switchTrackOnHex(context)),
+                parseColorCached(switchTrackOffHex(context))
+            )
+        )
+    }
     fun dotActiveStrokeHex(context: Context): String = if (isLight(context)) "#0F172A" else "#FFFFFF"
     fun dotIdleStrokeHex(context: Context): String = if (isLight(context)) "#330F172A" else "#33FFFFFF"
     fun calendarDotStrokeHex(context: Context): String = if (isLight(context)) "#260F172A" else "#33FFFFFF"
@@ -463,6 +483,18 @@ object UiStyleHelper {
     fun pickerDialogTheme(context: Context): Int =
         if (isLight(context)) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
         else android.R.style.Theme_DeviceDefault_Dialog_Alert
+
+    fun createDatePickerDialog(
+        context: Context,
+        themeResId: Int = pickerDialogTheme(context),
+        listener: android.app.DatePickerDialog.OnDateSetListener,
+        year: Int,
+        month: Int,
+        dayOfMonth: Int
+    ): android.app.DatePickerDialog =
+        android.app.DatePickerDialog(context, themeResId, listener, year, month, dayOfMonth).apply {
+            datePicker.firstDayOfWeek = java.util.Calendar.MONDAY
+        }
 
     fun applyCappedTextSize(tv: TextView, spValue: Float, maxFontScale: Float = 1.15f) {
         val fontScale = tv.resources.configuration.fontScale.coerceIn(0.85f, maxFontScale)
@@ -1558,6 +1590,24 @@ object UiStyleHelper {
         }
     }
 
+    fun createSheetNavArrowButton(
+        context: Context,
+        symbol: String,
+        textSizeSp: Float = 13f,
+        onClick: (View) -> Unit
+    ): Button = Button(context).apply {
+        text = symbol
+        setTextColor(parseColorCached(textPrimaryHex(context)))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
+        background = rippleHairlineBg(context, headerCellHex(context), 10f)
+        minWidth = 0
+        minimumWidth = 0
+        minHeight = 0
+        minimumHeight = 0
+        setPadding(0, 0, 0, 0)
+        setOnClickListener(onClick)
+    }
+
     fun configureSwipeRefresh(srl: SwipeRefreshLayout) {
         srl.setProgressBackgroundColorSchemeColor(parseColorCached(cardHex(srl.context)))
         srl.setColorSchemeColors(
@@ -1921,6 +1971,33 @@ object UiStyleHelper {
         )
     }
 
+    fun createMaxHeightScrollView(
+        context: Context,
+        maxHeightPx: Int,
+        content: View? = null,
+        dynamicWindowReservePx: Int = 0,
+        minDynamicHeightPx: Int = dp(context, 140)
+    ): ScrollView {
+        val visRect = if (dynamicWindowReservePx > 0) Rect() else null
+        return object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val capH = if (visRect != null) {
+                    getWindowVisibleDisplayFrame(visRect)
+                    val visH = visRect.height().takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+                    val dynMaxH = (visH - dynamicWindowReservePx).coerceAtLeast(minDynamicHeightPx)
+                    minOf(maxHeightPx, dynMaxH)
+                } else {
+                    maxHeightPx
+                }
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(capH, MeasureSpec.AT_MOST))
+            }
+        }.apply {
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            isFillViewport = false
+            if (content != null) addView(content)
+        }
+    }
+
     fun wrapScrollWithTopEdgeFade(
         context: Context,
         scrollView: ScrollView,
@@ -2075,6 +2152,95 @@ object UiStyleHelper {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         )
+    }
+
+    /**
+     * Kevyt vaakapyyhkäisyn tunnistava kääre bottom sheeteihin (jaksokortti, vuosikooste).
+     * Ei estä pystyskrollausta eikä sheetin alasveto-sulkemista.
+     * direction = +1 (pyyhkäisy vasemmalle -> seuraava), -1 (pyyhkäisy oikealle -> edellinen).
+     */
+    class HorizontalSwipeFrameLayout(
+        context: Context,
+        private val onSwipe: (direction: Int) -> Boolean
+    ) : FrameLayout(context) {
+        private var downX = 0f
+        private var downY = 0f
+        private var tracking = false
+        private val minSwipePx = dp(context, 62).toFloat()
+
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x
+                    downY = ev.y
+                    tracking = true
+                }
+                MotionEvent.ACTION_CANCEL -> tracking = false
+                MotionEvent.ACTION_UP -> {
+                    if (tracking) {
+                        tracking = false
+                        val dx = ev.x - downX
+                        val dy = ev.y - downY
+                        if (abs(dx) > minSwipePx && abs(dx) > abs(dy) * 1.85f) {
+                            val dir = if (dx < 0f) 1 else -1
+                            if (onSwipe(dir)) {
+                                val cancelEv = MotionEvent.obtain(ev)
+                                cancelEv.action = MotionEvent.ACTION_CANCEL
+                                super.dispatchTouchEvent(cancelEv)
+                                cancelEv.recycle()
+                                performTickHaptic(this)
+                                return true
+                            }
+                        }
+                    }
+                }
+            }
+            return super.dispatchTouchEvent(ev)
+        }
+    }
+
+    fun beginSmoothLayoutTransition(container: ViewGroup?, durationMs: Long = 160L) {
+        if (container == null || !areAnimationsEnabled(container.context) || !container.isLaidOut) return
+        TransitionManager.beginDelayedTransition(
+            container,
+            AutoTransition().apply { duration = durationMs }
+        )
+    }
+
+    fun animateFadeIn(view: View, durationMs: Long = 150L) {
+        view.animate().cancel()
+        if (!areAnimationsEnabled(view.context)) {
+            view.alpha = 1f
+            return
+        }
+        view.alpha = 0f
+        view.animate()
+            .alpha(1f)
+            .setDuration(durationMs)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
+    fun animateHorizontalSlideIn(
+        view: View,
+        direction: Int,
+        distanceDp: Int = 24,
+        durationMs: Long = 155L
+    ) {
+        view.animate().cancel()
+        if (direction == 0 || !areAnimationsEnabled(view.context)) {
+            view.translationX = 0f
+            view.alpha = 1f
+            return
+        }
+        view.translationX = dp(view.context, distanceDp * direction).toFloat()
+        view.alpha = 0.65f
+        view.animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(durationMs)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
     }
 
     fun isWideLandscape(context: Context, minWidthDp: Int = 600): Boolean {

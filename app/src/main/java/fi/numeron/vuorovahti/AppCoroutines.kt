@@ -7,7 +7,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import java.net.HttpURLConnection
+import okhttp3.Call
+import okhttp3.ConnectionPool
+import okhttp3.MediaType
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.util.concurrent.TimeUnit
 
 /**
  * Sovelluksen yhteinen taustasäikeiden korutiiniscope.
@@ -20,34 +27,44 @@ internal object AppCoroutines {
 
     fun launchIo(block: suspend CoroutineScope.() -> Unit): Job = ioScope.launch(block = block)
 
-    internal inline fun <T> withCancellableHttp(
-        conn: HttpURLConnection,
+    internal val FORM_MEDIA_TYPE: MediaType =
+        "application/x-www-form-urlencoded; charset=UTF-8".toMediaType()
+
+    internal val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(15L, TimeUnit.SECONDS)
+            .readTimeout(15L, TimeUnit.SECONDS)
+            .writeTimeout(15L, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(6, 5L, TimeUnit.MINUTES))
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    internal inline fun <T> executeCancellableCall(
+        request: Request,
         parentJob: Job?,
-        block: (HttpURLConnection) -> T
+        block: (Response) -> T
     ): T {
         if (parentJob?.isCancelled == true) {
-            try {
-                conn.disconnect()
-            } catch (_: Exception) {
-            }
             throw CancellationException("HTTP request cancelled")
         }
+        val call: Call = httpClient.newCall(request)
         val handle = parentJob?.invokeOnCompletion {
             if (parentJob.isCancelled) {
                 try {
-                    conn.disconnect()
+                    call.cancel()
                 } catch (_: Exception) {
                 }
             }
         }
         return try {
-            block(conn)
+            call.execute().use { response ->
+                block(response)
+            }
         } finally {
             handle?.dispose()
-            try {
-                conn.disconnect()
-            } catch (_: Exception) {
-            }
         }
     }
 }

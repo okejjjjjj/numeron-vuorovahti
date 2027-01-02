@@ -232,11 +232,10 @@ internal fun NativeStampView.updateWorkingStatusPill(completedOverride: Complete
                 val dStr = formatDurationCompact(abs(d))
                 ", $sign$dStr"
             }.orEmpty()
-            val en = DemoModeHelper.isEnglish(context)
             val streakBanner = CareerEasterEggHelper.detectCompletedStreakFinish(
+                context = context,
                 shifts = cachedWorkShifts.orEmpty(),
-                completedOutDt = completed.outDt,
-                en = en
+                completedOutDt = completed.outDt
             )
             val exactStreak = countExactClockOutStreak(state.latestStamps)
             val (posBg, posBd, posFg) = UiStyleHelper.positiveColors(context)
@@ -249,17 +248,9 @@ internal fun NativeStampView.updateWorkingStatusPill(completedOverride: Complete
                 workingPillBox.visibility = View.VISIBLE
             } else if (completed.deltaMinutes == 0L) {
                 val bullseyeText = if (exactStreak >= 3) {
-                    if (en) {
-                        "Bullseye x$exactStreak! $inStr–$outStr ($durStr, ±0 min)"
-                    } else {
-                        "Täsmäleimaaja ×$exactStreak! $inStr–$outStr ($durStr, ±0 min)"
-                    }
+                    DemoModeHelper.str(context, R.string.stamp_exact_streak_bullseye, exactStreak, inStr, outStr, durStr)
                 } else {
-                    if (en) {
-                        "On the dot! $inStr–$outStr ($durStr, ±0 min)"
-                    } else {
-                        "Täsmälleen ajallaan! $inStr–$outStr ($durStr, ±0 min)"
-                    }
+                    DemoModeHelper.str(context, R.string.stamp_exact_on_the_dot, inStr, outStr, durStr)
                 }
                 txtWorkingPill.setTextColor(UiStyleHelper.parseColorCached(posFg))
                 workingPillBox.background = UiStyleHelper.hairlineBg(context, posBg, 99f, posBd)
@@ -1219,75 +1210,3 @@ internal fun NativeStampView.findUpcomingVacationCountdown(
     )
 }
 
-internal data class NextOffStreakModel(
-    val startDate: LocalDate,
-    val lengthDays: Int,
-    val daysUntil: Int,
-    val isFreeWeekend: Boolean
-)
-
-internal fun NativeStampView.formatNextOffStreakText(model: NextOffStreakModel?): String? {
-    if (model == null) return null
-    val dow = ShiftDomainUtils.getWeekdaysShort(context)[model.startDate.dayOfWeek.value - 1].lowercase()
-    val dateLabel = "$dow ${model.startDate.format(ShiftDomainUtils.FMT_SHORT_DATE)}"
-    return if (model.isFreeWeekend && model.lengthDays == 2) {
-        DemoModeHelper.str(context, R.string.stamp_next_free_weekend, dateLabel, model.daysUntil)
-    } else {
-        DemoModeHelper.str(context, R.string.stamp_next_free_streak, model.lengthDays, dateLabel, model.daysUntil)
-    }
-}
-
-internal fun NativeStampView.findNextOffStreak(
-    preloadedShifts: List<WorkShift>? = null,
-    allowDiskFallback: Boolean = true
-): NextOffStreakModel? {
-    val shifts = preloadedShifts ?: if (allowDiskFallback) {
-        ShiftDomainUtils.loadCachedOrDemoWorkShifts(context)
-    } else {
-        null
-    }
-    if (shifts.isNullOrEmpty()) return null
-
-    val workShifts = shifts.filter { !it.isAllDayLeave }
-    if (workShifts.isEmpty()) return null
-
-    val today = LocalDate.now()
-    val lastWorkDate = workShifts.maxOf { it.start.toLocalDate() }
-    val busyDates = HashSet<LocalDate>()
-    for (ws in workShifts) {
-        val sd = ws.start.toLocalDate()
-        busyDates.add(sd)
-        val ed = ws.end.toLocalDate()
-        if (ed.isAfter(sd) && (ws.end.hour > 0 || ws.end.minute > 0)) {
-            busyDates.add(ed)
-        }
-    }
-    // Jos ollaan jo vähintään kahden päivän vapaalla, ei näytetä turhaa laskuria
-    if (today !in busyDates && today.plusDays(1) !in busyDates) return null
-
-    var i = 4L
-    while (i <= 21L) {
-        val start = today.plusDays(i)
-        if (start.isAfter(lastWorkDate)) break
-        if (start in busyDates) {
-            i++
-            continue
-        }
-        var end = start
-        while (end.plusDays(1) !in busyDates && !end.plusDays(1).isAfter(lastWorkDate)) {
-            end = end.plusDays(1)
-        }
-        val len = java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt() + 1
-        if (len >= 3) {
-            val isFreeWknd = (start.dayOfWeek == java.time.DayOfWeek.SATURDAY && len <= 3)
-            return NextOffStreakModel(
-                startDate = start,
-                lengthDays = len,
-                daysUntil = i.toInt(),
-                isFreeWeekend = isFreeWknd
-            )
-        }
-        i += len.toLong()
-    }
-    return null
-}

@@ -4,6 +4,7 @@ import android.content.Context
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.YearMonth
 import java.util.Locale
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
@@ -98,7 +99,7 @@ object DemoModeHelper {
     fun wrapLocalizedContext(base: Context): Context {
         val lang = getAppLanguage(base)
         if (lang == LANG_SYSTEM) return base
-        val locale = if (lang == LANG_EN) Locale.ENGLISH else Locale.forLanguageTag("fi")
+        val locale = if (lang == LANG_EN) Locale.forLanguageTag("en-GB") else Locale.forLanguageTag("fi-FI")
         val cfg = Configuration(base.resources.configuration)
         cfg.setLocale(locale)
         cfg.setLocales(LocaleList(locale))
@@ -120,7 +121,7 @@ object DemoModeHelper {
     }
 
     fun appLocale(context: Context): Locale =
-        if (isEnglish(context)) Locale.ENGLISH else Locale.forLanguageTag("fi")
+        if (isEnglish(context)) Locale.forLanguageTag("en-GB") else Locale.forLanguageTag("fi-FI")
 
 
     @Volatile
@@ -142,7 +143,7 @@ object DemoModeHelper {
         val cached = if (en) cachedEnResources else cachedFiResources
         if (cached != null && cached.first == cfgKey) return cached.second
         val cfg = Configuration(baseCfg)
-        cfg.setLocale(if (en) Locale.ENGLISH else Locale.forLanguageTag("fi"))
+        cfg.setLocale(if (en) Locale.forLanguageTag("en-GB") else Locale.forLanguageTag("fi-FI"))
         val created = appCtx.createConfigurationContext(cfg).resources
         if (en) cachedEnResources = cfgKey to created else cachedFiResources = cfgKey to created
         return created
@@ -170,6 +171,8 @@ object DemoModeHelper {
     private val demoHistoryLock = Any()
     private var cachedDemoHistoryKey: String? = null
     private var cachedDemoHistoryShifts: List<WorkShift>? = null
+    private var cachedUnmodifiedDemoKey: String? = null
+    private var cachedUnmodifiedDemoShifts: List<WorkShift>? = null
     private var cachedFullDemoKey: String? = null
     private var cachedFullDemoShifts: List<WorkShift>? = null
 
@@ -177,6 +180,8 @@ object DemoModeHelper {
         synchronized(demoHistoryLock) {
             cachedDemoHistoryKey = null
             cachedDemoHistoryShifts = null
+            cachedUnmodifiedDemoKey = null
+            cachedUnmodifiedDemoShifts = null
             cachedFullDemoKey = null
             cachedFullDemoShifts = null
         }
@@ -556,14 +561,177 @@ object DemoModeHelper {
         return sorted
     }
 
+    /**
+     * Generoi deterministiset jatkovuorot päivästä `futureStart` (`anchorDate + 28 pv`)
+     * eteenpäin päivään `futureEnd` saakka. Kulkee puhtaasti kronologisesti kiinteällä
+     * siemenluvulla ilman riippuvuutta `futureEnd`-rajasta, joten aiemmin luodut vuorot
+     * pysyvät täsmälleen samoina horisontin siirtyessä eteenpäin.
+     */
+    internal fun generateDemoFutureShiftsPure(
+        seed: Long,
+        futureStart: LocalDate,
+        futureEnd: LocalDate,
+        shiftTitle: String,
+        unitName: String,
+        otherUnitName: String,
+        morningDesc: String,
+        eveningDesc: String,
+        nightDesc: String
+    ): List<WorkShift> {
+        if (futureEnd.isBefore(futureStart)) return emptyList()
+        val rnd = Random(seed xor 0x46555455L)
+        val profileArchetype = abs((seed % 4L).toInt())
+        val morningSlots = arrayOf(
+            intArrayOf(7, 0, 15, 0),
+            intArrayOf(7, 0, 14, 30),
+            intArrayOf(7, 30, 15, 30)
+        )
+        val eveningSlots = arrayOf(
+            intArrayOf(13, 0, 21, 0),
+            intArrayOf(12, 30, 20, 30),
+            intArrayOf(13, 15, 21, 15)
+        )
+        val nightSlots = arrayOf(
+            intArrayOf(21, 0, 7, 0),
+            intArrayOf(21, 15, 7, 15)
+        )
+        val result = ArrayList<WorkShift>()
+        var cursor = futureStart
+        var workingPhase = false
+        var phaseDaysLeft = 1 + rnd.nextInt(2)
+        var lastKind = 0
+        var nightStreak = 0
+
+        while (!cursor.isAfter(futureEnd)) {
+            if (phaseDaysLeft <= 0) {
+                workingPhase = !workingPhase
+                phaseDaysLeft = if (workingPhase) 2 + rnd.nextInt(4) else 1 + rnd.nextInt(3)
+                if (!workingPhase) {
+                    lastKind = 0
+                    nightStreak = 0
+                }
+            }
+            if (!workingPhase) {
+                phaseDaysLeft--
+                lastKind = 0
+                nightStreak = 0
+                cursor = cursor.plusDays(1)
+                continue
+            }
+            val kind: Int = if (lastKind == 3) {
+                if (nightStreak < 3 && phaseDaysLeft > 1 && rnd.nextInt(100) < 60) {
+                    3
+                } else {
+                    workingPhase = false
+                    phaseDaysLeft = 2 + rnd.nextInt(2)
+                    lastKind = 0
+                    nightStreak = 0
+                    cursor = cursor.plusDays(1)
+                    continue
+                }
+            } else if (lastKind == 2) {
+                val r = rnd.nextInt(100)
+                when {
+                    r < 14 -> 1
+                    r < 84 -> 2
+                    profileArchetype == 2 -> 3
+                    else -> 2
+                }
+            } else {
+                val r = rnd.nextInt(100)
+                when (profileArchetype) {
+                    0 -> when {
+                        r < 70 -> 1
+                        r < 93 -> 2
+                        else -> 3
+                    }
+                    1 -> when {
+                        r < 24 -> 1
+                        r < 92 -> 2
+                        else -> 3
+                    }
+                    2 -> when {
+                        r < 34 -> 1
+                        r < 64 -> 2
+                        else -> 3
+                    }
+                    else -> when {
+                        r < 45 -> 1
+                        r < 86 -> 2
+                        else -> 3
+                    }
+                }
+            }
+            val loc = if (rnd.nextInt(100) < 82) unitName else otherUnitName
+            when (kind) {
+                1 -> {
+                    val sl = morningSlots[rnd.nextInt(morningSlots.size)]
+                    result.add(
+                        WorkShift(
+                            title = shiftTitle,
+                            start = LocalDateTime.of(cursor, LocalTime.of(sl[0], sl[1])),
+                            end = LocalDateTime.of(cursor, LocalTime.of(sl[2], sl[3])),
+                            isAllDayLeave = false,
+                            location = loc,
+                            description = morningDesc
+                        )
+                    )
+                    nightStreak = 0
+                }
+                2 -> {
+                    val sl = eveningSlots[rnd.nextInt(eveningSlots.size)]
+                    result.add(
+                        WorkShift(
+                            title = shiftTitle,
+                            start = LocalDateTime.of(cursor, LocalTime.of(sl[0], sl[1])),
+                            end = LocalDateTime.of(cursor, LocalTime.of(sl[2], sl[3])),
+                            isAllDayLeave = false,
+                            location = loc,
+                            description = eveningDesc
+                        )
+                    )
+                    nightStreak = 0
+                }
+                else -> {
+                    val sl = nightSlots[rnd.nextInt(nightSlots.size)]
+                    result.add(
+                        WorkShift(
+                            title = shiftTitle,
+                            start = LocalDateTime.of(cursor, LocalTime.of(sl[0], sl[1])),
+                            end = LocalDateTime.of(cursor.plusDays(1), LocalTime.of(sl[2], sl[3])),
+                            isAllDayLeave = false,
+                            location = loc,
+                            description = nightDesc
+                        )
+                    )
+                    nightStreak++
+                }
+            }
+            lastKind = kind
+            phaseDaysLeft--
+            cursor = cursor.plusDays(1)
+        }
+        return result
+    }
+
+    internal fun resolveDemoAnchorDate(context: Context): LocalDate {
+        val startMs = ensureDemoSessionInitialized(context)
+        return Instant.ofEpochMilli(startMs).atZone(ZoneId.systemDefault()).toLocalDate()
+    }
+
     fun generateDemoWorkShifts(context: Context): List<WorkShift> {
         val prefs = context.numeronPrefs()
+        val anchorDate = resolveDemoAnchorDate(context)
+        val nowDate = LocalDate.now()
+        val futureHorizon = maxOf(anchorDate, nowDate).plusDays(42)
         val cacheKey = buildString {
             append(prefs.getInt(PrefKeys.DEMO_SHIFT_VARIANT, 0))
-            append('|').append(LocalDate.now())
+            append('|').append(anchorDate)
+            append('|').append(futureHorizon)
             append('|').append(isEnglish(context))
             append('|').append(prefs.getLong(KEY_DEMO_HISTORY_SEED, 0L))
             append('|').append(prefs.getString(KEY_DEMO_SHIFT_OVERRIDES, "").orEmpty())
+            append('|').append(prefs.getString(PrefKeys.DEMO_STAMP_HISTORY, "").orEmpty().hashCode())
             append('|').append(getDemoTodayShiftStart(context))
         }
         synchronized(demoHistoryLock) {
@@ -581,10 +749,17 @@ object DemoModeHelper {
         return built
     }
 
-    private fun generateBaseDemoWorkShifts(context: Context): List<WorkShift> {
+    private fun generateUnmodifiedDemoWorkShifts(context: Context): List<WorkShift> {
         val prefs = context.numeronPrefs()
         val variant = prefs.getInt(PrefKeys.DEMO_SHIFT_VARIANT, 0)
-        val today = LocalDate.now()
+        val today = resolveDemoAnchorDate(context)
+        val unmodKey = "$variant|$today|${LocalDate.now()}|${isEnglish(context)}|${prefs.getLong(KEY_DEMO_HISTORY_SEED, 0L)}|${getDemoTodayShiftStart(context)}"
+        synchronized(demoHistoryLock) {
+            val cached = cachedUnmodifiedDemoShifts
+            if (cached != null && cachedUnmodifiedDemoKey == unmodKey) {
+                return cached
+            }
+        }
 
         val shiftTitle = str(context, R.string.notif_default_shift_title)
         val unitName = str(context, R.string.ui_121a8b54)
@@ -717,11 +892,39 @@ object DemoModeHelper {
             nightDesc = nightDesc,
             leaveTitle = leaveTitle
         )
-        val combinedList = ArrayList<WorkShift>(historyList.size + baseList.size).apply {
+        val futureStart = today.plusDays(28)
+        val futureEnd = maxOf(today, LocalDate.now()).plusDays(42)
+        val futureList = generateDemoFutureShiftsPure(
+            seed = getOrCreateDemoHistorySeed(context),
+            futureStart = futureStart,
+            futureEnd = futureEnd,
+            shiftTitle = shiftTitle,
+            unitName = unitName,
+            otherUnitName = otherUnitName,
+            morningDesc = morningDesc,
+            eveningDesc = eveningDesc,
+            nightDesc = nightDesc
+        )
+        val combinedList = ArrayList<WorkShift>(historyList.size + baseList.size + futureList.size).apply {
             addAll(historyList)
             addAll(baseList)
+            addAll(futureList)
         }
-        return applyDemoShiftOverrides(context, combinedList, shiftTitle, unitName)
+        synchronized(demoHistoryLock) {
+            cachedUnmodifiedDemoKey = unmodKey
+            cachedUnmodifiedDemoShifts = combinedList
+        }
+        return combinedList
+    }
+
+    private fun generateBaseDemoWorkShifts(context: Context): List<WorkShift> {
+        val unmodified = generateUnmodifiedDemoWorkShifts(context)
+        return applyDemoShiftOverrides(
+            context = context,
+            baseList = unmodified,
+            shiftTitle = str(context, R.string.notif_default_shift_title),
+            defaultUnit = str(context, R.string.ui_121a8b54)
+        )
     }
 
     fun defaultDemoStampHistory(context: Context): String {
@@ -752,10 +955,13 @@ object DemoModeHelper {
     private fun applyDemoStampOverridesToShifts(
         context: Context,
         baseShifts: List<WorkShift>
-    ): List<WorkShift> {
-        val entries = readDemoStampEntries(context)
-        if (entries.isEmpty()) return baseShifts
+    ): List<WorkShift> = applyDemoStampEntriesPure(baseShifts, readDemoStampEntries(context))
 
+    internal fun applyDemoStampEntriesPure(
+        baseShifts: List<WorkShift>,
+        entries: List<Triple<LocalDate, LocalTime, Boolean>>
+    ): List<WorkShift> {
+        if (entries.isEmpty()) return baseShifts
         val stampsByDate = entries.groupBy { it.first }
         return baseShifts.map { ws ->
             if (ws.isAllDayLeave) return@map ws
@@ -764,22 +970,23 @@ object DemoModeHelper {
             val inTime = dayStamps.filter { it.third }.minOfOrNull { it.second } ?: return@map ws
             val isOvernightBase = ws.end.toLocalDate().isAfter(d)
             val sameDayOut = dayStamps.filter { !it.third && it.second.isAfter(inTime) }.maxOfOrNull { it.second }
-            val nextDayMorningOut = stampsByDate[d.plusDays(1)]
-                ?.filter { !it.third && it.second.isBefore(LocalTime.NOON) }
-                ?.minOfOrNull { it.second }
-            val (endDate, outTime) = when {
-                isOvernightBase && nextDayMorningOut != null -> d.plusDays(1) to nextDayMorningOut
-                sameDayOut != null -> d to sameDayOut
-                nextDayMorningOut != null -> d.plusDays(1) to nextDayMorningOut
-                else -> {
-                    val fallbackOut = dayStamps.filter { !it.third }.maxOfOrNull { it.second } ?: return@map ws
-                    val fallbackDate = if (!fallbackOut.isAfter(inTime)) d.plusDays(1) else d
-                    fallbackDate to fallbackOut
+            val (endDate, outTime) = if (isOvernightBase) {
+                val nextDayMorningOut = stampsByDate[d.plusDays(1)]
+                    ?.filter { !it.third && it.second.isBefore(LocalTime.NOON) }
+                    ?.minOfOrNull { it.second }
+                when {
+                    nextDayMorningOut != null -> d.plusDays(1) to nextDayMorningOut
+                    sameDayOut != null -> d to sameDayOut
+                    else -> return@map ws
                 }
+            } else {
+                val out = sameDayOut ?: return@map ws
+                d to out
             }
-            val newStart = LocalDateTime.of(d, inTime)
-            val newEnd = LocalDateTime.of(endDate, outTime)
-            ws.copy(start = newStart, end = newEnd)
+            ws.copy(
+                start = LocalDateTime.of(d, inTime),
+                end = LocalDateTime.of(endDate, outTime)
+            )
         }
     }
 
@@ -795,46 +1002,58 @@ object DemoModeHelper {
         return ChronoUnit.MINUTES.between(matched.start, matched.end).takeIf { it > 0L }
     }
 
-    fun getDemoPlannedDayBalance(
+    internal fun getDemoShiftChangeKey(context: Context): String {
+        if (!isDemoEnabled(context)) return ""
+        val prefs = context.numeronPrefs()
+        val ovHash = prefs.getString(KEY_DEMO_SHIFT_OVERRIDES, "").orEmpty().hashCode()
+        val stHash = prefs.getString(PrefKeys.DEMO_STAMP_HISTORY, "").orEmpty().hashCode()
+        val variant = prefs.getInt(PrefKeys.DEMO_SHIFT_VARIANT, 0)
+        return "$variant:$ovHash:$stHash"
+    }
+
+    internal fun computeDemoPeriodBalance(
         context: Context,
-        date: LocalDate,
-        actualShifts: List<CalendarDisplayShift>
-    ): DayBalanceInfo? {
-        if (!isDemoEnabled(context) || actualShifts.isEmpty() || date.isAfter(LocalDate.now())) return null
-        val planned = generateBaseDemoWorkShifts(context)
-            .firstOrNull { !it.isAllDayLeave && it.start.toLocalDate() == date }
-            ?: return null
-
-        val plannedStartText = planned.start.toLocalTime().format(FMT_TIME)
-        val plannedEndText = planned.end.toLocalTime().format(FMT_TIME)
-        val plannedMinutes = ChronoUnit.MINUTES
-            .between(planned.start, planned.end)
-            .toInt()
-            .coerceAtLeast(0)
-
-        val actualStartText = actualShifts.first().startText
-        val actualEndText = actualShifts.last().endText
-        val actualMinutes = actualShifts.sumOf { sh ->
-            ShiftDomainUtils.shiftDurationMinutes(date, sh)
+        periodStart: LocalDate,
+        periodEnd: LocalDate,
+        combinedDayMap: Map<LocalDate, CalendarDisplayDay>
+    ): PeriodBalanceResult? {
+        if (!isDemoEnabled(context)) return null
+        val unmodified = generateUnmodifiedDemoWorkShifts(context)
+        val plannedDays = LinkedHashMap<LocalDate, PlannedDayBaseline>()
+        val timeFmt = ShiftDomainUtils.FMT_TIME_H_MM
+        for (ws in unmodified) {
+            if (ws.isAllDayLeave) continue
+            val d = ws.start.toLocalDate()
+            if (d.isBefore(periodStart) || d.isAfter(periodEnd)) continue
+            val mins = ChronoUnit.MINUTES.between(ws.start, ws.end).toInt()
+            if (mins <= 0) continue
+            val startTxt = ws.start.toLocalTime().format(timeFmt)
+            val endTxt = ws.end.toLocalTime().format(timeFmt)
+            val prev = plannedDays[d]
+            if (prev == null) {
+                plannedDays[d] = PlannedDayBaseline(mins, startTxt, endTxt)
+            } else {
+                plannedDays[d] = PlannedDayBaseline(prev.minutes + mins, prev.startText, endTxt)
+            }
         }
-
-        val startChanged = normalizeShiftCompareTime(actualStartText) != normalizeShiftCompareTime(plannedStartText)
-        val endChanged = normalizeShiftCompareTime(actualEndText) != normalizeShiftCompareTime(plannedEndText)
-        if (!startChanged && !endChanged && actualMinutes == plannedMinutes) return null
-
-        return DayBalanceInfo(
-            date = date,
-            plannedMinutes = plannedMinutes,
-            plannedStartText = plannedStartText,
-            plannedEndText = plannedEndText,
-            actualMinutes = actualMinutes,
-            effectiveMinutes = actualMinutes,
-            diffMinutes = actualMinutes - plannedMinutes,
-            isCreditedSick = false,
-            isCreditedOtherAbsence = false,
-            changeKind = DayShiftChangeKind.CHANGED,
-            actualStartText = actualStartText,
-            actualEndText = actualEndText
+        if (plannedDays.isEmpty()) return null
+        val reqMonths = linkedSetOf(
+            YearMonth.from(periodStart).toString(),
+            YearMonth.from(periodEnd).toString()
+        )
+        val baseline = PeriodBaseline(
+            periodStart = periodStart,
+            periodEnd = periodEnd,
+            plannedDays = plannedDays,
+            capturedMonths = reqMonths,
+            manualOverride = false,
+            updatedAtMs = 0L
+        )
+        return PeriodBalanceManager.evaluatePeriodBalancePure(
+            periodStart = periodStart,
+            periodEnd = periodEnd,
+            baseline = baseline,
+            combinedDayMap = combinedDayMap
         )
     }
 
@@ -898,16 +1117,15 @@ object DemoModeHelper {
         val prefs = context.numeronPrefs()
         val nowMs = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
-        val today = LocalDate.now()
         var startMs = prefs.getLong(KEY_DEMO_SESSION_START_MS, 0L)
-        val sameDay = startMs > 0L && Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate() == today
-        if (!sameDay) {
+        if (startMs <= 0L) {
             startMs = nowMs
             prefs.edit()
                 .putLong(KEY_DEMO_SESSION_START_MS, startMs)
                 .putBoolean(KEY_DEMO_INITIAL_NOTIF_POSTED, false)
                 .apply()
         }
+        val anchorDate = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate()
 
         if (isDemoEnabled(context)) {
             val deletedIds = prefs.getStringSet(KEY_DEMO_DELETED_REQUESTS, emptySet()).orEmpty()
@@ -926,7 +1144,7 @@ object DemoModeHelper {
                 }
                 if (!hasDefaultPending) {
                     val decisionAtMs = startMs + DEMO_INITIAL_REQUEST_DECISION_DELAY_MS
-                    val reqDate = today.plusDays(14)
+                    val reqDate = anchorDate.plusDays(14)
                     val pendingObj = JSONObject().apply {
                         put("id", 2)
                         put("typeId", 2)
@@ -947,22 +1165,18 @@ object DemoModeHelper {
                     ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, 2, decisionAtMs)
                 }
             }
-            seedDemoExtrasIfNeeded(context, today, forceDateRefresh = !sameDay)
+            seedDemoExtrasIfNeeded(context, anchorDate)
         }
         return startMs
     }
 
     private fun seedDemoExtrasIfNeeded(
         context: Context,
-        today: LocalDate,
-        forceDateRefresh: Boolean
+        today: LocalDate
     ) {
         val prefs = context.numeronPrefs()
         val seededVer = prefs.getInt(KEY_DEMO_EXTRAS_SEED_VERSION, 0)
-        val seededDate = prefs.getString(KEY_DEMO_EXTRAS_SEED_DATE, "").orEmpty()
-        val needsSeed = seededVer < CURRENT_DEMO_EXTRAS_SEED_VERSION ||
-            (forceDateRefresh && seededDate != today.toString())
-        if (!needsSeed) return
+        if (seededVer >= CURRENT_DEMO_EXTRAS_SEED_VERSION) return
 
         // Esimerkkimuistiinpanot realistisille demovuoropäiville (tänään, -2 pv, +2 pv)
         val demoNotes = listOf(
@@ -997,6 +1211,18 @@ object DemoModeHelper {
                 monthlyDivisor = ShiftAllowanceHelper.DEFAULT_MONTHLY_DIVISOR,
                 applyToOlder = true
             )
+            if (ShiftAllowanceHelper.getTaxPercent(context) == null) {
+                ShiftAllowanceHelper.saveTaxSettings(
+                    context = context,
+                    taxPercent = 19.5,
+                    includeStatutory = true,
+                    statutoryPercent = ShiftAllowanceHelper.DEFAULT_STATUTORY_DEDUCTIONS_PERCENT,
+                    unionFeePercent = 0.0,
+                    effectiveFrom = LocalDate.of(today.year, 1, 1),
+                    replaceYear = true
+                )
+                ShiftAllowanceHelper.saveTaxIncomeLimitEuros(context, 42000.0)
+            }
         }
 
         seedDemoCommuteKmIfNeeded(context, getOrCreateDemoHistorySeed(context))
@@ -1065,7 +1291,8 @@ object DemoModeHelper {
             JSONObject()
         }
         val zone = ZoneId.systemDefault()
-        val dateKey = Instant.ofEpochMilli(item.startMs).atZone(zone).toLocalDate().toString()
+        val targetDate = Instant.ofEpochMilli(item.startMs).atZone(zone).toLocalDate()
+        val dateKey = targetDate.toString()
         when (item.type) {
             ChangeType.ADDED -> {
                 overrides.remove(dateKey)
@@ -1076,22 +1303,39 @@ object DemoModeHelper {
                 if (prevStart != null && prevEnd != null && prevStart > 0L && prevEnd > 0L) {
                     val ps = Instant.ofEpochMilli(prevStart).atZone(zone).toLocalDateTime()
                     val pe = Instant.ofEpochMilli(prevEnd).atZone(zone).toLocalDateTime()
+                    val origShift = generateUnmodifiedDemoWorkShifts(context).firstOrNull {
+                        !it.isAllDayLeave && it.start.toLocalDate() == targetDate
+                    }
                     val endOff = if (pe.toLocalDate().isAfter(ps.toLocalDate())) 1 else 0
-                    overrides.put(
-                        dateKey,
-                        JSONObject()
-                            .put("startHour", ps.hour)
-                            .put("endHour", pe.hour)
-                            .put("endDayOffset", endOff)
-                            .put("desc", item.prevDescription ?: item.description)
-                            .put("loc", item.prevLocation ?: item.location)
-                    )
+                    val origEndOff = if (origShift != null && origShift.end.toLocalDate().isAfter(origShift.start.toLocalDate())) 1 else 0
+                    if (origShift != null &&
+                        origShift.start.hour == ps.hour &&
+                        origShift.start.minute == ps.minute &&
+                        origShift.end.hour == pe.hour &&
+                        origShift.end.minute == pe.minute &&
+                        origEndOff == endOff
+                    ) {
+                        overrides.remove(dateKey)
+                    } else {
+                        overrides.put(
+                            dateKey,
+                            JSONObject()
+                                .put("startHour", ps.hour)
+                                .put("startMin", ps.minute)
+                                .put("endHour", pe.hour)
+                                .put("endMin", pe.minute)
+                                .put("endDayOffset", endOff)
+                                .put("desc", item.prevDescription ?: item.description)
+                                .put("loc", item.prevLocation ?: item.location)
+                        )
+                    }
                 } else {
                     overrides.remove(dateKey)
                 }
             }
         }
         prefs.edit().putString(KEY_DEMO_SHIFT_OVERRIDES, overrides.toString()).apply()
+        clearDemoHistoryMemoryCache()
         return true
     }
 
@@ -1162,15 +1406,17 @@ object DemoModeHelper {
                 if (!ov.optBoolean("removed", false)) {
                     val d = ws.start.toLocalDate()
                     val sh = ov.optInt("startHour", ws.start.hour).coerceIn(0, 23)
+                    val sm = ov.optInt("startMin", 0).coerceIn(0, 59)
                     val eh = ov.optInt("endHour", ws.end.hour).coerceIn(0, 23)
+                    val em = ov.optInt("endMin", 0).coerceIn(0, 59)
                     val endOff = ov.optInt("endDayOffset", 0).coerceIn(0, 1)
                     val desc = ov.optString("desc", ws.description)
                     val loc = ov.optString("loc", ws.location).ifBlank { defaultUnit }
                     result.add(
                         WorkShift(
                             title = shiftTitle,
-                            start = LocalDateTime.of(d, LocalTime.of(sh, 0)),
-                            end = LocalDateTime.of(d.plusDays(endOff.toLong()), LocalTime.of(eh, 0)),
+                            start = LocalDateTime.of(d, LocalTime.of(sh, sm)),
+                            end = LocalDateTime.of(d.plusDays(endOff.toLong()), LocalTime.of(eh, em)),
                             isAllDayLeave = false,
                             location = loc,
                             description = desc
@@ -1187,15 +1433,17 @@ object DemoModeHelper {
             if (ov.optBoolean("removed", false)) continue
             val d = try { LocalDate.parse(dateKey) } catch (_: Exception) { null } ?: continue
             val sh = ov.optInt("startHour", 7).coerceIn(0, 23)
+            val sm = ov.optInt("startMin", 0).coerceIn(0, 59)
             val eh = ov.optInt("endHour", 15).coerceIn(0, 23)
+            val em = ov.optInt("endMin", 0).coerceIn(0, 59)
             val endOff = ov.optInt("endDayOffset", 0).coerceIn(0, 1)
             val desc = ov.optString("desc", str(context, R.string.ui_386c8914))
             val loc = ov.optString("loc", defaultUnit).ifBlank { defaultUnit }
             result.add(
                 WorkShift(
                     title = shiftTitle,
-                    start = LocalDateTime.of(d, LocalTime.of(sh, 0)),
-                    end = LocalDateTime.of(d.plusDays(endOff.toLong()), LocalTime.of(eh, 0)),
+                    start = LocalDateTime.of(d, LocalTime.of(sh, sm)),
+                    end = LocalDateTime.of(d.plusDays(endOff.toLong()), LocalTime.of(eh, em)),
                     isAllDayLeave = false,
                     location = loc,
                     description = desc
@@ -1299,12 +1547,14 @@ object DemoModeHelper {
                     )
                     if (targetFree != null) {
                         val sh = existingShift.start.hour
+                        val sm = existingShift.start.minute
                         val eh = existingShift.end.hour
+                        val em = existingShift.end.minute
                         val endOff = if (existingShift.end.toLocalDate().isAfter(existingShift.start.toLocalDate())) 1 else 0
                         val moved = WorkShift(
                             title = shiftTitle,
-                            start = LocalDateTime.of(targetFree, LocalTime.of(sh, 0)),
-                            end = LocalDateTime.of(targetFree.plusDays(endOff.toLong()), LocalTime.of(eh, 0)),
+                            start = LocalDateTime.of(targetFree, LocalTime.of(sh, sm)),
+                            end = LocalDateTime.of(targetFree.plusDays(endOff.toLong()), LocalTime.of(eh, em)),
                             isAllDayLeave = false,
                             location = existingShift.location,
                             description = existingShift.description
@@ -1313,7 +1563,9 @@ object DemoModeHelper {
                             targetFree.toString(),
                             JSONObject()
                                 .put("startHour", sh)
+                                .put("startMin", sm)
                                 .put("endHour", eh)
+                                .put("endMin", em)
                                 .put("endDayOffset", endOff)
                                 .put("desc", existingShift.description)
                                 .put("loc", existingShift.location)
@@ -1507,9 +1759,9 @@ object DemoModeHelper {
     }
 
     fun generateDemoRequests(context: Context): List<PersonRequestItem> {
-        ensureDemoSessionInitialized(context)
+        val anchorMs = ensureDemoSessionInitialized(context)
         val prefs = context.numeronPrefs()
-        val today = LocalDate.now()
+        val today = Instant.ofEpochMilli(anchorMs).atZone(ZoneId.systemDefault()).toLocalDate()
         val nowMs = System.currentTimeMillis()
         val deletedIds = prefs.getStringSet(KEY_DEMO_DELETED_REQUESTS, emptySet()).orEmpty()
             .mapNotNull { it.toIntOrNull() }
@@ -1566,7 +1818,7 @@ object DemoModeHelper {
                 statusDescription = str(context, R.string.req_status_approved),
                 belongsToSeries = false,
                 approvedBy = "esimies@organisaatio.fi",
-                approvedDateMs = nowMs - 3600_000L * 5
+                approvedDateMs = anchorMs - 3600_000L * 5
             ),
             PersonRequestItem(
                 id = 2,
@@ -1594,7 +1846,7 @@ object DemoModeHelper {
                 statusDescription = str(context, R.string.req_status_approved),
                 belongsToSeries = false,
                 approvedBy = "esimies@organisaatio.fi",
-                approvedDateMs = nowMs - 86_400_000L * 14
+                approvedDateMs = anchorMs - 86_400_000L * 14
             ),
             PersonRequestItem(
                 id = 4,
@@ -1608,7 +1860,7 @@ object DemoModeHelper {
                 statusDescription = str(context, R.string.req_status_rejected),
                 belongsToSeries = false,
                 approvedBy = "esimies@organisaatio.fi",
-                approvedDateMs = nowMs - 86_400_000L * 21
+                approvedDateMs = anchorMs - 86_400_000L * 21
             ),
             PersonRequestItem(
                 id = 5,
@@ -1622,7 +1874,7 @@ object DemoModeHelper {
                 statusDescription = str(context, R.string.req_status_approved),
                 belongsToSeries = false,
                 approvedBy = "esimies@organisaatio.fi",
-                approvedDateMs = nowMs - 86_400_000L * 28
+                approvedDateMs = anchorMs - 86_400_000L * 28
             ),
             PersonRequestItem(
                 id = 6,
@@ -1636,7 +1888,7 @@ object DemoModeHelper {
                 statusDescription = str(context, R.string.req_status_rejected),
                 belongsToSeries = false,
                 approvedBy = "esimies@organisaatio.fi",
-                approvedDateMs = nowMs - 86_400_000L * 35
+                approvedDateMs = anchorMs - 86_400_000L * 35
             ),
             PersonRequestItem(
                 id = 7,
@@ -1650,7 +1902,7 @@ object DemoModeHelper {
                 statusDescription = str(context, R.string.req_status_approved),
                 belongsToSeries = false,
                 approvedBy = "esimies@organisaatio.fi",
-                approvedDateMs = nowMs - 86_400_000L * 42
+                approvedDateMs = anchorMs - 86_400_000L * 42
             )
         ).filter { it.id !in deletedIds && it.id !in customIds }
 
@@ -1951,7 +2203,7 @@ object DemoModeHelper {
     }
 
     fun generateDemoBulletins(context: Context): List<BulletinItem> {
-        val today = LocalDate.now()
+        val today = resolveDemoAnchorDate(context)
         val futureRange = ShiftDomainUtils.resolvePeriodRange(context, today.plusDays(42))
         val deadlineDate = today.plusDays(5)
         val rangeStr = "${futureRange.start.dayOfMonth}.${futureRange.start.monthValue}.-${futureRange.end.dayOfMonth}.${futureRange.end.monthValue}.${futureRange.end.year}"
@@ -2028,6 +2280,7 @@ object DemoModeHelper {
             .remove(KEY_DEMO_EXTRAS_SEED_DATE)
             .remove(PrefKeys.DEMO_UNIT_COMMUTE_KM_JSON)
             .remove("demo_unit_merge_map_json")
+            .remove("demo_${PrefKeys.REQUEST_TEMPLATES_JSON}")
             .apply()
         AppCoroutines.launchIo {
             try {

@@ -26,6 +26,7 @@ internal object DayExtrasDialogs {
     fun showAddChooserDialog(
         context: Context,
         date: LocalDate,
+        numeronComments: List<String> = emptyList(),
         onChanged: () -> Unit
     ) {
         val existingNote = DayNotesManager.getNote(context, date)
@@ -49,6 +50,20 @@ internal object DayExtrasDialogs {
                 setPadding(0, 0, 0, dp(10))
             }
         )
+        if (numeronComments.isNotEmpty()) {
+            val (cBg, cBd, cFg) = UiStyleHelper.commentColors(context)
+            chooserRoot.addView(
+                TextView(context).apply {
+                    text = numeronComments.joinToString("\n") { c -> DemoModeHelper.str(context, R.string.search_prefix_numeron_comment, c) }
+                    setTextColor(UiStyleHelper.parseColorCached(cFg))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setLineSpacing(0f, 1.2f)
+                    background = UiStyleHelper.hairlineBg(context, cBg, 10f, cBd)
+                    setPadding(dp(11), dp(8), dp(11), dp(8))
+                },
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) }
+            )
+        }
         val chooserDialog = UiStyleHelper.createBottomSheetDialog(context, chooserRoot)
 
         fun addChoiceRow(title: String, sub: String, badgeColorHex: String, onPick: () -> Unit) {
@@ -153,41 +168,22 @@ internal object DayExtrasDialogs {
         }
         noteRoot.addView(noteEdit, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(12) })
         val noteDialog = UiStyleHelper.createBottomSheetDialog(context, noteRoot)
-        val btnRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        if (existingNote.isNotEmpty()) {
-            val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
-            val btnDel = Button(context).apply {
-                text = DemoModeHelper.str(context, R.string.day_note_delete)
-                isAllCaps = false
-                setTextColor(UiStyleHelper.parseColorCached(negFg))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTypeface(typeface, Typeface.BOLD)
-                background = UiStyleHelper.rippleHairlineBg(context, negBg, 10f, strokeHex = negBd)
-                setOnClickListener {
-                    UiStyleHelper.performTickHaptic(it)
-                    DayNotesManager.setNote(context, date, "")
-                    noteDialog.dismiss()
-                    onChanged()
-                }
-            }
-            btnRow.addView(btnDel, LayoutParams(0, context.dp(42), 1f).apply { marginEnd = context.dp(8) })
-        }
-        val btnSave = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.day_note_save)
-            isAllCaps = false
-            setTextColor(UiStyleHelper.onAccentColor())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.primaryButtonBg(context, 10f)
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
+        appendEditorActionBar(
+            context = context,
+            parent = noteRoot,
+            dialog = noteDialog,
+            showDelete = existingNote.isNotEmpty(),
+            onDelete = {
+                DayNotesManager.setNote(context, date, "")
+                noteDialog.dismiss()
+                onChanged()
+            },
+            onSave = {
                 DayNotesManager.setNote(context, date, noteEdit.text?.toString().orEmpty())
                 noteDialog.dismiss()
                 onChanged()
             }
-        }
-        btnRow.addView(btnSave, LayoutParams(0, context.dp(42), 1f))
-        noteRoot.addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        )
         noteDialog.show()
     }
 
@@ -298,8 +294,40 @@ internal object DayExtrasDialogs {
         compRoot.addView(presetsRow)
 
         val compDialog = UiStyleHelper.createBottomSheetDialog(context, compRoot)
+        appendEditorActionBar(
+            context = context,
+            parent = compRoot,
+            dialog = compDialog,
+            showDelete = existingComp != null,
+            onDelete = {
+                DayNotesManager.clearCompensation(context, date)
+                compDialog.dismiss()
+                onChanged()
+            },
+            onSave = {
+                val parsed = ShiftDomainUtils.parsePositiveDecimal(amountEdit.text?.toString())
+                if (parsed == null) {
+                    Toast.makeText(context, DemoModeHelper.str(context, R.string.day_comp_invalid_amount), Toast.LENGTH_SHORT).show()
+                } else {
+                    DayNotesManager.setCompensation(context, date, parsed, labelEdit.text?.toString().orEmpty())
+                    compDialog.dismiss()
+                    onChanged()
+                }
+            }
+        )
+        compDialog.show()
+    }
+
+    private fun appendEditorActionBar(
+        context: Context,
+        parent: LinearLayout,
+        dialog: android.app.Dialog,
+        showDelete: Boolean,
+        onDelete: () -> Unit,
+        onSave: () -> Unit
+    ) {
         val btnRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        if (existingComp != null) {
+        if (showDelete) {
             val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
             val btnDel = Button(context).apply {
                 text = DemoModeHelper.str(context, R.string.day_note_delete)
@@ -310,9 +338,7 @@ internal object DayExtrasDialogs {
                 background = UiStyleHelper.rippleHairlineBg(context, negBg, 10f, strokeHex = negBd)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
-                    DayNotesManager.clearCompensation(context, date)
-                    compDialog.dismiss()
-                    onChanged()
+                    onDelete()
                 }
             }
             btnRow.addView(btnDel, LayoutParams(0, context.dp(42), 1f).apply { marginEnd = context.dp(8) })
@@ -326,18 +352,14 @@ internal object DayExtrasDialogs {
             background = UiStyleHelper.primaryButtonBg(context, 10f)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
-                val parsed = ShiftDomainUtils.parsePositiveDecimal(amountEdit.text?.toString())
-                if (parsed == null) {
-                    Toast.makeText(context, DemoModeHelper.str(context, R.string.day_comp_invalid_amount), Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                DayNotesManager.setCompensation(context, date, parsed, labelEdit.text?.toString().orEmpty())
-                compDialog.dismiss()
-                onChanged()
+                onSave()
             }
         }
         btnRow.addView(btnSave, LayoutParams(0, context.dp(42), 1f))
-        compRoot.addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        compDialog.show()
+        parent.addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        parent.addView(
+            UiStyleHelper.createSheetCloseButton(context, dialog, labelRes = R.string.ui_10cb154e),
+            LayoutParams(LayoutParams.MATCH_PARENT, context.dp(40)).apply { topMargin = context.dp(4) }
+        )
     }
 }

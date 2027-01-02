@@ -274,19 +274,95 @@ internal fun NativeShiftsView.buildWeekListCore(
 
     val weekFields = WeekFields.ISO
 
+    var lastPaydayGroupsByDate: Map<LocalDate, PaydayPayoutGroup> = emptyMap()
+    var lastPaydayDayMap: Map<LocalDate, CalendarDisplayDay> = emptyMap()
+    var reloadWeekAction: ((LocalDate, LocalDate?) -> Unit)? = null
+
+    suspend fun computeWeekPaydayData(
+        wkMon: LocalDate,
+        wkSun: LocalDate,
+        baseDayMap: Map<LocalDate, CalendarDisplayDay>
+    ): Pair<Map<LocalDate, PaydayPayoutGroup>, Map<LocalDate, CalendarDisplayDay>> {
+        val payMap = LinkedHashMap<LocalDate, PaydayPayoutGroup>()
+        val paydayDayMap = LinkedHashMap<LocalDate, CalendarDisplayDay>(baseDayMap)
+        if (!ShiftAllowanceHelper.isSalaryEstimatesActive(context) || !ShiftAllowanceHelper.isPaydayConfigured(context)) {
+            return payMap to paydayDayMap
+        }
+        val weekYms = linkedSetOf(YearMonth.from(wkMon), YearMonth.from(wkSun))
+        val isDemo = DemoModeHelper.isDemoEnabled(context)
+        val demoLazy = lazy { if (isDemo) DemoModeHelper.generateDemoWorkShifts(context) else emptyList() }
+        val fallbackLazy = lazy { if (!isDemo) CalendarSyncHelper.loadCachedShifts(context).orEmpty() else emptyList() }
+        val loadedMonths = HashSet<String>()
+        val countsByYm = HashMap<YearMonth, Int>()
+        for (d in paydayDayMap.keys) {
+            val ym = YearMonth.from(d)
+            countsByYm[ym] = (countsByYm[ym] ?: 0) + 1
+        }
+        for ((ym, cnt) in countsByYm) {
+            if (cnt >= ym.lengthOfMonth()) loadedMonths.add(ym.toString())
+        }
+        val bonusMonth = ShiftAllowanceHelper.getHolidayBonusMonth(context)
+        for (ym in weekYms) {
+            if (ym.toString() !in loadedMonths) {
+                val res = YearDataLoader.loadMonthDetailed(context, ym.year, ym.monthValue, isDemo, demoLazy, fallbackLazy)
+                if (res.data != null && res.data.days.isNotEmpty()) {
+                    paydayDayMap.putAll(res.data.days)
+                }
+                if (res.hasPrimarySource || (res.data != null && res.data.days.isNotEmpty())) {
+                    loadedMonths.add(ym.toString())
+                }
+            }
+            val mStart = ym.atDay(1)
+            val mEnd = ym.atEndOfMonth()
+            val hasMonthly = ShiftAllowanceHelper.hasMonthlySalaryForDate(context, mEnd)
+            val vacCount = if (hasMonthly) {
+                ShiftAllowanceHelper.collectAnnualVacationDatesInRange(mStart, mEnd, paydayDayMap).size
+            } else {
+                0
+            }
+            val isBonusMo = ym.monthValue == bonusMonth && ShiftAllowanceHelper.resolveHolidayBonusRuleForYear(context, ym.year).let { it.effectiveMode != ShiftAllowanceHelper.HOLIDAY_BONUS_NONE && it.creditMonths > 0 }
+            val vacEst = if (hasMonthly && (vacCount > 0 || isBonusMo)) {
+                YearlyReportExtrasHelper.computeRangeVacationPayEstimate(context, mStart, mEnd, paydayDayMap)
+            } else {
+                null
+            }
+            val est = ShiftAllowanceHelper.computeMonthlyPaydayEstimate(
+                context = context,
+                targetYm = ym,
+                initialDayMap = paydayDayMap,
+                vacEst = vacEst,
+                vacDaysCount = vacCount,
+                isBonusPayoutMonth = isBonusMo,
+                initialLoadedMonths = loadedMonths
+            )
+            est?.groups?.forEach { grp ->
+                if (!grp.payoutDate.isBefore(wkMon) && !grp.payoutDate.isAfter(wkSun)) {
+                    payMap[grp.payoutDate] = grp
+                }
+            }
+        }
+        return payMap to paydayDayMap
+    }
+
     fun renderEntries(
         entries: List<DayListEntry>,
         focusDate: LocalDate?,
-        cachedUserRequests: List<PersonRequestItem>
+        cachedUserRequests: List<PersonRequestItem>,
+        paydayGroupsByDate: Map<LocalDate, PaydayPayoutGroup> = lastPaydayGroupsByDate,
+        paydayDayMap: Map<LocalDate, CalendarDisplayDay> = lastPaydayDayMap
     ) {
+        lastPaydayGroupsByDate = paydayGroupsByDate
+        lastPaydayDayMap = paydayDayMap
         itemsHost.removeAllViews()
         var targetView: View? = null
         val weekHasWorkOrAbsence = entries.any { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }
         val combinedMap = buildCombinedDayMap()
         val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
-        val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
+        val isDemoMode = DemoModeHelper.isDemoEnabled(context)
+        val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !isDemoMode
         val availableMonths = combinedMap.keys.mapTo(LinkedHashSet()) { YearMonth.from(it).toString() }
-        val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>()
+        val periodComparisonCache = HashMap<LocalDate, PeriodBalanceResult?>()
+        val openChangeIndicators = CalendarChangeTracker.getOpenChangeIndicators(context)
 
         val today = LocalDate.now()
         val todayBgHex = UiStyleHelper.todayCellHex(context)
@@ -353,7 +429,7 @@ internal fun NativeShiftsView.buildWeekListCore(
                     }
                 )
             }
-            val rareDay = CareerEasterEggHelper.detectRareDay(entry.date, en)
+            val rareDay = CareerEasterEggHelper.detectRareDay(context, entry.date)
             if (rareDay != null) {
                 val (rBg, rBd, rFg) = UiStyleHelper.infoColors(context)
                 dayHeaderRow.addView(
@@ -407,6 +483,20 @@ internal fun NativeShiftsView.buildWeekListCore(
                     DayExtrasDialogs.showAddChooserDialog(context, entry.date) {
                         renderCalendarGridIfChanged()
                         renderEntries(entries, entry.date, cachedUserRequests)
+                        if (ShiftAllowanceHelper.isSalaryEstimatesActive(context) && ShiftAllowanceHelper.isPaydayConfigured(context)) {
+                            val refreshAnchor = activeAnchor
+                            val wkMonRef = refreshAnchor.with(DayOfWeek.MONDAY)
+                            val wkSunRef = wkMonRef.plusDays(6)
+                            val baseMap = buildCombinedDayMap()
+                            scope.launch {
+                                val (freshPay, freshMap) = withContext(Dispatchers.IO) {
+                                    computeWeekPaydayData(wkMonRef, wkSunRef, baseMap)
+                                }
+                                if (isActive() && activeAnchor == refreshAnchor) {
+                                    renderEntries(entries, entry.date, cachedUserRequests, freshPay, freshMap)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -446,25 +536,113 @@ internal fun NativeShiftsView.buildWeekListCore(
             }
             dayCard.addView(dayHeaderRow)
 
+            val paydayGroup = paydayGroupsByDate[entry.date]
+            val hasPaydayChip = paydayGroup != null && paydayGroup.grossEuros > 0.0
+            if (paydayGroup != null && paydayGroup.grossEuros > 0.0) {
+                val (pBg, pBd, pFg) = UiStyleHelper.positiveColors(context)
+                val pFgColor = UiStyleHelper.parseColorCached(pFg)
+                val isNet = paydayGroup.netEuros != null
+                val amountVal = paydayGroup.netEuros ?: paydayGroup.grossEuros
+                val amountStr = ShiftAllowanceHelper.formatEuros(amountVal, en)
+                val paydayLabel = when {
+                    paydayGroup.isMainPayday && isNet ->
+                        DemoModeHelper.str(context, R.string.week_payday_main_net, amountStr)
+                    paydayGroup.isMainPayday ->
+                        DemoModeHelper.str(context, R.string.week_payday_main_gross, amountStr)
+                    isNet ->
+                        DemoModeHelper.str(context, R.string.week_payday_extra_net, amountStr)
+                    else ->
+                        DemoModeHelper.str(context, R.string.week_payday_extra_gross, amountStr)
+                }
+                val paydayRow = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.rippleHairlineBg(context, pBg, 8f, strokeHex = pBd)
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        val targetYm = YearMonth.from(entry.date)
+                        val mName = NativeShiftsView.getMonthsFull(context)[targetYm.monthValue - 1]
+                        if (targetYm == displayedMonth) {
+                            onDismissForAction?.invoke()
+                            showAllowanceBottomSheet("$mName ${targetYm.year}", lastMonthAllowance)
+                        } else {
+                            val sheetDayMap = if (lastPaydayDayMap.isNotEmpty()) lastPaydayDayMap else combinedMap
+                            val mStart = targetYm.atDay(1)
+                            val mEnd = targetYm.atEndOfMonth()
+                            val mSum = ShiftAllowanceHelper.computeRangeAllowances(context, mStart, mEnd, sheetDayMap)
+                                .takeIf { s -> s.shiftCount > 0 }
+                            onDismissForAction?.invoke()
+                            ShiftSummaryCardsHelper.showAllowanceBottomSheet(
+                                context = context,
+                                periodTitle = "$mName ${targetYm.year}",
+                                summary = mSum,
+                                rangeStart = mStart,
+                                rangeEnd = mEnd,
+                                combinedMap = sheetDayMap,
+                                onSalaryUpdated = {
+                                    renderCalendarGridIfChanged(forceRender = true)
+                                    if (isActive()) {
+                                        reloadWeekAction?.invoke(activeAnchor, entry.date)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+                paydayRow.addView(
+                    TextView(context).apply {
+                        text = "€"
+                        setTextColor(pFgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        gravity = Gravity.CENTER
+                        setPadding(0, 0, dp(6), 0)
+                    }
+                )
+                paydayRow.addView(
+                    TextView(context).apply {
+                        text = paydayLabel
+                        setTextColor(pFgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
+                    },
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                )
+                paydayRow.addView(
+                    TextView(context).apply {
+                        text = "›"
+                        setTextColor(pFgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        alpha = 0.8f
+                    }
+                )
+                dayCard.addView(
+                    paydayRow,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                )
+            }
+
             val entryPeriod = resolvePeriodRange(entry.date, anchorMonday)
-            val isDemoMode = DemoModeHelper.isDemoEnabled(context)
-            val entryDayBalance = if (balanceEnabled) {
-                periodBalanceCache.getOrPut(entryPeriod.start) {
+            val entryPeriodComparison = periodComparisonCache.getOrPut(entryPeriod.start) {
+                if (isDemoMode) {
+                    DemoModeHelper.computeDemoPeriodBalance(context, entryPeriod.start, entryPeriod.end, combinedMap)
+                } else {
                     PeriodBalanceManager.computePeriodBalance(
                         context = context,
                         periodStart = entryPeriod.start,
                         periodEnd = entryPeriod.end,
                         combinedDayMap = combinedMap,
-                        availableMonths = availableMonths
+                        availableMonths = availableMonths,
+                        requireBalanceEnabled = false
                     )
-                }?.dayDetails?.get(entry.date)
-            } else if (isDemoMode) {
-                DemoModeHelper.getDemoPlannedDayBalance(context, entry.date, entry.shifts)
-            } else {
-                null
+                }
             }
+            val entryDayChange = entryPeriodComparison?.dayDetails?.get(entry.date)
+            val entryDayBalance = if (balanceEnabled) entryDayChange else null
 
-            var dayHasContent = false
+            var dayHasContent = hasPaydayChip
             val entryShortRestMins = if (showShortRest) computeShortRestMinutes(entry.date, combinedMap) else null
             if (entryShortRestMins != null) {
                 dayHasContent = true
@@ -659,15 +837,30 @@ internal fun NativeShiftsView.buildWeekListCore(
                 }
             }
 
+            val hasDemoPastOrTodayDiff = isDemoMode &&
+                entryDayChange != null &&
+                !entryDayChange.isCreditedSick &&
+                !entryDayChange.isCreditedOtherAbsence &&
+                entryDayChange.plannedMinutes > 0 &&
+                entryDayChange.actualMinutes > 0 &&
+                entry.shifts.isNotEmpty() &&
+                !entry.date.isAfter(today) &&
+                entryDayChange.plannedStartText.isNotBlank() &&
+                entryDayChange.plannedEndText.isNotBlank() && (
+                    normalizeShiftCompareTime(entry.shifts.first().startText) != normalizeShiftCompareTime(entryDayChange.plannedStartText) ||
+                        normalizeShiftCompareTime(entry.shifts.last().endText) != normalizeShiftCompareTime(entryDayChange.plannedEndText) ||
+                        entryDayChange.actualMinutes != entryDayChange.plannedMinutes
+                    )
             val showPastWeekComparison = (balanceEnabled &&
                 hasPastPlannedVsActualDiff(entry.date, entry.shifts, entryDayBalance)) ||
-                (isDemoMode && entryDayBalance != null && entry.shifts.isNotEmpty() && !entry.date.isAfter(LocalDate.now()))
-            if (showPastWeekComparison && entryDayBalance != null) {
+                hasDemoPastOrTodayDiff
+            var showedPastPlannedOnlyLine = false
+            if (showPastWeekComparison && entryDayChange != null) {
                 dayHasContent = true
-                val diffMin = entryDayBalance.actualMinutes - entryDayBalance.plannedMinutes
+                val diffMin = entryDayChange.actualMinutes - entryDayChange.plannedMinutes
                 val diffStr = PeriodBalanceManager.formatSignedExact(context, diffMin)
-                val plannedDur = formatShiftDurationExact(context, entryDayBalance.plannedMinutes)
-                val actualDur = formatShiftDurationExact(context, entryDayBalance.actualMinutes)
+                val plannedDur = formatShiftDurationExact(context, entryDayChange.plannedMinutes)
+                val actualDur = formatShiftDurationExact(context, entryDayChange.actualMinutes)
                 val (cBg, cBd, cFg) = when {
                     diffMin > 0 -> UiStyleHelper.positiveColors(context)
                     diffMin < 0 -> UiStyleHelper.negativeColors(context)
@@ -680,7 +873,7 @@ internal fun NativeShiftsView.buildWeekListCore(
                 }
                 cmpBox.addView(
                     TextView(context).apply {
-                        text = DemoModeHelper.str(context, R.string.week_planned_line, entryDayBalance.plannedStartText, entryDayBalance.plannedEndText, plannedDur)
+                        text = DemoModeHelper.str(context, R.string.week_planned_line, entryDayChange.plannedStartText, entryDayChange.plannedEndText, plannedDur)
                         setTextColor(mutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                         UiStyleHelper.applyTabularNums(this)
@@ -700,8 +893,8 @@ internal fun NativeShiftsView.buildWeekListCore(
                     cmpBox,
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
                 )
-            } else if (!balanceEnabled && !DemoModeHelper.isDemoEnabled(context) &&
-                entry.date.isBefore(LocalDate.now()) && entry.shifts.isNotEmpty()
+            } else if (!balanceEnabled && !isDemoMode &&
+                entry.date.isBefore(today) && entry.shifts.isNotEmpty()
             ) {
                 val plannedOnly = PeriodBalanceManager.getPlannedDayBaseline(context, entryPeriod.start, entry.date)
                 if (plannedOnly != null && plannedOnly.minutes > 0 &&
@@ -716,6 +909,7 @@ internal fun NativeShiftsView.buildWeekListCore(
                     val endDiff = normalizeShiftCompareTime(actualEnd) != normalizeShiftCompareTime(plannedOnly.endText)
                     if (startDiff || endDiff || actualMins != plannedOnly.minutes) {
                         dayHasContent = true
+                        showedPastPlannedOnlyLine = true
                         val plannedDur = formatShiftDurationExact(context, plannedOnly.minutes)
                         val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
                         dayCard.addView(
@@ -734,23 +928,55 @@ internal fun NativeShiftsView.buildWeekListCore(
                 }
             }
 
-            if (entryDayBalance != null &&
-                !entryDayBalance.isCreditedSick &&
-                entryDayBalance.changeKind != DayShiftChangeKind.NONE &&
-                !(showPastWeekComparison && entryDayBalance.changeKind == DayShiftChangeKind.CHANGED)
+            val resolvedChangeKind = when {
+                entryPeriodComparison != null -> when {
+                    entryDayChange == null || entryDayChange.isCreditedSick -> DayShiftChangeKind.NONE
+                    else -> entryDayChange.changeKind
+                }
+                entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.date in openChangeIndicators.removedByDate -> DayShiftChangeKind.REMOVED
+                entry.shifts.isNotEmpty() && entry.date in openChangeIndicators.addedDates -> DayShiftChangeKind.ADDED
+                entry.shifts.isNotEmpty() && entry.date in openChangeIndicators.modifiedDates -> DayShiftChangeKind.CHANGED
+                else -> DayShiftChangeKind.NONE
+            }
+            if (resolvedChangeKind != DayShiftChangeKind.NONE &&
+                !((showPastWeekComparison || showedPastPlannedOnlyLine) && resolvedChangeKind == DayShiftChangeKind.CHANGED)
             ) {
-                val relDate = entryDayBalance.relatedMoveDate
+                val relDate = if (entryPeriodComparison != null) {
+                    entryDayChange?.relatedMoveDate
+                } else {
+                    openChangeIndicators.relatedMoveDates[entry.date]
+                }
                 val relLabel = if (relDate != null) {
                     val relDow = ShiftDomainUtils.getWeekdaysShort(context)[relDate.dayOfWeek.value - 1]
                     "$relDow ${relDate.format(FMT_SHORT_DATE)}"
                 } else {
                     ""
                 }
-                val chNote = when (entryDayBalance.changeKind) {
-                    DayShiftChangeKind.CHANGED -> DemoModeHelper.str(context, R.string.week_changed_from_orig, entryDayBalance.plannedStartText, entryDayBalance.plannedEndText)
+                val chNote = when (resolvedChangeKind) {
+                    DayShiftChangeKind.CHANGED -> {
+                        val origPair = if (entryDayChange != null && entryDayChange.plannedStartText.isNotEmpty()) {
+                            entryDayChange.plannedStartText to entryDayChange.plannedEndText
+                        } else {
+                            openChangeIndicators.modifiedPrevTimesByDate[entry.date]
+                        }
+                        if (origPair != null) {
+                            DemoModeHelper.str(context, R.string.week_changed_from_orig, origPair.first, origPair.second)
+                        } else {
+                            ""
+                        }
+                    }
                     DayShiftChangeKind.REMOVED -> {
-                        val base = DemoModeHelper.str(context, R.string.week_orig_removed, entryDayBalance.plannedStartText, entryDayBalance.plannedEndText)
-                        if (relLabel.isNotEmpty()) "$base • → $relLabel" else base
+                        val remPair = if (entryDayChange != null && entryDayChange.plannedStartText.isNotEmpty()) {
+                            entryDayChange.plannedStartText to entryDayChange.plannedEndText
+                        } else {
+                            openChangeIndicators.removedByDate[entry.date]
+                        }
+                        if (remPair != null) {
+                            val base = DemoModeHelper.str(context, R.string.week_orig_removed, remPair.first, remPair.second)
+                            if (relLabel.isNotEmpty()) "$base • → $relLabel" else base
+                        } else {
+                            ""
+                        }
                     }
                     DayShiftChangeKind.ADDED -> {
                         val base = DemoModeHelper.str(context, R.string.ui_8ae24e96)
@@ -957,6 +1183,20 @@ internal fun NativeShiftsView.buildWeekListCore(
                             DayExtrasDialogs.showCompensationEditorDialog(context, entry.date) {
                                 renderCalendarGridIfChanged()
                                 renderEntries(entries, entry.date, cachedUserRequests)
+                                if (ShiftAllowanceHelper.isSalaryEstimatesActive(context) && ShiftAllowanceHelper.isPaydayConfigured(context)) {
+                                    val refreshAnchor = activeAnchor
+                                    val wkMonRef = refreshAnchor.with(DayOfWeek.MONDAY)
+                                    val wkSunRef = wkMonRef.plusDays(6)
+                                    val baseMap = buildCombinedDayMap()
+                                    scope.launch {
+                                        val (freshPay, freshMap) = withContext(Dispatchers.IO) {
+                                            computeWeekPaydayData(wkMonRef, wkSunRef, baseMap)
+                                        }
+                                        if (isActive() && activeAnchor == refreshAnchor) {
+                                            renderEntries(entries, entry.date, cachedUserRequests, freshPay, freshMap)
+                                        }
+                                    }
+                                }
                             }
                         }
                     },
@@ -978,7 +1218,7 @@ internal fun NativeShiftsView.buildWeekListCore(
                 )
             }
 
-            if (existingPersonalNote.isEmpty() && existingCompensation == null && incomingOvernightShifts.isEmpty() && entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {
+            if (!hasPaydayChip && existingPersonalNote.isEmpty() && existingCompensation == null && incomingOvernightShifts.isEmpty() && entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {
                 dayCard.addView(
                     TextView(context).apply {
                         text = DemoModeHelper.str(context, R.string.ui_be5b76af)
@@ -1045,7 +1285,7 @@ internal fun NativeShiftsView.buildWeekListCore(
         }
     }
 
-    fun loadWeek(targetAnchor: LocalDate, scrollToDate: LocalDate?) {
+    fun loadWeek(targetAnchor: LocalDate, scrollToDate: LocalDate?, slideDirection: Int = 0) {
         activeAnchor = targetAnchor
         onWeekChanged?.invoke(targetAnchor)
         val wkMon = targetAnchor.with(DayOfWeek.MONDAY)
@@ -1072,32 +1312,41 @@ internal fun NativeShiftsView.buildWeekListCore(
             } else {
                 NumeronApiClient.fetchDayListEntries(context, targetAnchor)
             }
-            val cachedUserRequests = withContext(Dispatchers.IO) {
+            val initialCombinedForPayday = buildCombinedDayMap()
+            val (cachedUserRequests, paydayResult) = withContext(Dispatchers.IO) {
                 NumeronCacheStore.saveNumeronComments(context, list)
                 HolidayMedalHelper.preloadYears(context, listOf(wkMon.year, wkSun.year))
-                ShiftRequestsHelper.loadDistinctUserRequests(context)
+                val reqs = ShiftRequestsHelper.loadDistinctUserRequests(context)
+                val payRes = computeWeekPaydayData(wkMon, wkSun, initialCombinedForPayday)
+                reqs to payRes
             }
             if (!DemoModeHelper.isDemoEnabled(context)) {
                 mergeDayListAbsencesFromWeek(list)
             }
             if (isActive() && activeAnchor == targetAnchor) {
-                renderEntries(list, scrollToDate, cachedUserRequests)
+                renderEntries(list, scrollToDate, cachedUserRequests, paydayResult.first, paydayResult.second)
+                if (slideDirection != 0) {
+                    UiStyleHelper.animateHorizontalSlideIn(itemsHost, slideDirection)
+                } else {
+                    UiStyleHelper.animateFadeIn(itemsHost, 125L)
+                }
             }
         }
     }
+    reloadWeekAction = { target, scrollTo -> loadWeek(target, scrollTo) }
 
     btnEarlier.setOnClickListener {
         UiStyleHelper.performTickHaptic(it)
-        loadWeek(activeAnchor.minusWeeks(1), scrollToDate = null)
+        loadWeek(activeAnchor.minusWeeks(1), scrollToDate = null, slideDirection = -1)
     }
     btnLater.setOnClickListener {
         UiStyleHelper.performTickHaptic(it)
-        loadWeek(activeAnchor.plusWeeks(1), scrollToDate = null)
+        loadWeek(activeAnchor.plusWeeks(1), scrollToDate = null, slideDirection = 1)
     }
 
     onWeekSwipe = { dir ->
         val nextAnchor = if (dir > 0) activeAnchor.plusWeeks(1) else activeAnchor.minusWeeks(1)
-        loadWeek(nextAnchor, scrollToDate = null)
+        loadWeek(nextAnchor, scrollToDate = null, slideDirection = dir)
     }
 
     return EmbeddedWeekListHandle(

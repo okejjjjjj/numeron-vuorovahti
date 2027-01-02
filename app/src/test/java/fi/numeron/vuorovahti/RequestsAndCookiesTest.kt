@@ -85,4 +85,75 @@ class RequestsAndCookiesTest {
         assertNull(store["ASP.NET_SessionId"])
         assertNull(store["culture"])
     }
+
+    @Test
+    fun requestTemplates_serializeAndParseRoundTrip() {
+        val list = listOf(
+            RequestTemplate(
+                id = "t1",
+                name = "Vakiovapaa",
+                typeId = 12,
+                typeLabel = "Vapaapäivä",
+                isFullDay = true,
+                timeFrom = "08:00",
+                timeTo = "16:00",
+                info = "Perhemeno"
+            ),
+            RequestTemplate(
+                id = "t2",
+                name = "Iltarajoite",
+                typeId = 19,
+                typeLabel = "Ei iltavuoroa",
+                isFullDay = false,
+                timeFrom = "14:00",
+                timeTo = "21:00",
+                info = ""
+            )
+        )
+        val json = ShiftRequestsHelper.serializeTemplatesPure(list)
+        val parsed = ShiftRequestsHelper.parseTemplatesPure(json)
+        assertEquals(2, parsed.size)
+        assertEquals("Vakiovapaa", parsed[0].name)
+        assertEquals(12, parsed[0].typeId)
+        assertTrue(parsed[0].isFullDay)
+        assertEquals("Perhemeno", parsed[0].info)
+        assertFalse(parsed[1].isFullDay)
+        assertEquals("14:00", parsed[1].timeFrom)
+        assertTrue(ShiftRequestsHelper.parseTemplatesPure("invalid-json").isEmpty())
+    }
+
+    @Test
+    fun loginFormFastParserAndAuthCookieCheck_workCorrectly() {
+        val html = "<html><body>" +
+            "<form id=\"LoginForm\" action=\"/Login/Login?ReturnUrl=%2F\" method=\"post\">" +
+            "<input name=\"__RequestVerificationToken\" type=\"hidden\" value=\"tok_ABC123-xyz\" />" +
+            "<input type='hidden' value='true' name='RememberMe' />" +
+            "<input id=\"Username\" name=\"Username\" type=\"text\" />" +
+            "<input id=\"Password\" name=\"Password\" type=\"password\" />" +
+            "</form></body></html>"
+        val parsed = BackgroundAuthHelper.parseLoginFormFastPure(html, "https://org.numeronwfm.com/Login/Login")
+        assertEquals("/Login/Login?ReturnUrl=%2F", parsed?.action)
+        assertEquals("Username", parsed?.userField)
+        assertEquals("Password", parsed?.passField)
+        assertEquals(
+            listOf("__RequestVerificationToken" to "tok_ABC123-xyz", "RememberMe" to "true"),
+            parsed?.hiddenInputs
+        )
+
+        // HTML-entiteettejä sisältävä arvo putoaa turvallisesti Jsoup-varapolulle (palauttaa null)
+        val htmlWithEntity = "<form id=\"LoginForm\" action=\"/Login/Login?a=1&amp;b=2\">" +
+            "<input type=\"hidden\" name=\"t\" value=\"1\"/><input type=\"password\" name=\"Password\"/></form>"
+        assertNull(BackgroundAuthHelper.parseLoginFormFastPure(htmlWithEntity, "https://org.numeronwfm.com/Login/Login"))
+
+        // Pelkkä esitäytetty IntraCulture-eväste ei riitä kirjautumisen vahvistukseksi
+        assertFalse(BackgroundAuthHelper.hasAuthCookiePure(mapOf("IntraCulture" to "culture=fi-FI&uiculture=fi-FI")))
+        assertTrue(
+            BackgroundAuthHelper.hasAuthCookiePure(
+                mapOf(
+                    "IntraCulture" to "culture=fi-FI&uiculture=fi-FI",
+                    ".AspNet.ApplicationCookie" to "secret"
+                )
+            )
+        )
+    }
 }

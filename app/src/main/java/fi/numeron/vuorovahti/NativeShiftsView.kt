@@ -17,6 +17,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.widget.TextViewCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -136,7 +137,9 @@ class NativeShiftsView(
 
     private val topLoadingBar: ProgressBar
     private val swipeRefresh: SwipeRefreshLayout
+    private val headerRow: LinearLayout
     private val txtMonthTitle: TextView
+    private val btnTodayPill: TextView
     private val btnList: ImageButton
     private val btnSearch: ImageButton
     private val btnMore: ImageButton
@@ -177,10 +180,10 @@ class NativeShiftsView(
         addView(topLoadingBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(2)))
 
         // Yhden rivin selkeä otsikkopalkki (kuukausi vasemmalla, 3 toimintokuvaketta oikealla)
-        val headerRow = LinearLayout(context).apply {
+        headerRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(10), dp(6))
+            setPadding(dp(10), dp(8), dp(10), dp(6))
         }
 
         txtMonthTitle = TextView(context).apply {
@@ -189,8 +192,15 @@ class NativeShiftsView(
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(4), dp(6), dp(8), dp(6))
-            compoundDrawablePadding = dp(5)
+            setPadding(dp(4), dp(6), dp(6), dp(6))
+            compoundDrawablePadding = dp(4)
+            TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                this,
+                14,
+                20,
+                1,
+                TypedValue.COMPLEX_UNIT_SP
+            )
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 showMonthJumpDialog()
@@ -199,13 +209,33 @@ class NativeShiftsView(
         val titleWrap = FrameLayout(context).apply {
             addView(
                 txtMonthTitle,
-                FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL)
+                FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(36), Gravity.START or Gravity.CENTER_VERTICAL)
             )
         }
         headerRow.addView(
             titleWrap,
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
+                marginEnd = dp(6)
+            }
+        )
+
+        btnTodayPill = TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.shifts_today_pill)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            visibility = View.GONE
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                jumpToCurrentMonth()
+            }
+        }
+        headerRow.addView(
+            btnTodayPill,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(6)
             }
         )
 
@@ -238,7 +268,7 @@ class NativeShiftsView(
         headerRow.addView(
             btnSearch,
             LayoutParams(dp(38), dp(38)).apply {
-                marginStart = dp(8)
+                marginStart = dp(6)
             }
         )
 
@@ -254,7 +284,7 @@ class NativeShiftsView(
         headerRow.addView(
             btnMore,
             LayoutParams(dp(38), dp(38)).apply {
-                marginStart = dp(8)
+                marginStart = dp(6)
             }
         )
 
@@ -507,6 +537,9 @@ class NativeShiftsView(
         )
         txtMonthTitle.background = UiStyleHelper.rippleTransparentBg(context, 12f)
 
+        val (todayBg, todayBd, todayFg) = UiStyleHelper.infoColors(context)
+        btnTodayPill.setTextColor(UiStyleHelper.parseColorCached(todayFg))
+        btnTodayPill.background = UiStyleHelper.rippleHairlineBg(context, todayBg, 99f, strokeHex = todayBd)
         updateListToggleButtonStyle()
         btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, secondary))
         btnSearch.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
@@ -593,7 +626,16 @@ class NativeShiftsView(
         if (UrlNormalizer.getSavedBaseUrl(context).isBlank()) return
         val prefs = context.numeronPrefs()
         if (prefs.getBoolean(PrefKeys.CAL_ACTUAL_TIMES_INFO_SHOWN, false)) return
-        prefs.edit().putBoolean(PrefKeys.CAL_ACTUAL_TIMES_INFO_SHOWN, true).apply()
+
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val accentHex = UiStyleHelper.accentHex(context)
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val balanceOn = PeriodBalanceManager.isEnabled(context)
+        val today = LocalDate.now()
+        val (curPStart, curPEnd) = PeriodBalanceManager.getPeriodBoundsForDate(context, today)
+        val periodRangeStr = "${curPStart.format(FMT_SHORT_DATE)}–${curPEnd.format(FMT_SHORT_DATE)}"
+        val todayStr = today.format(FMT_SHORT_DATE)
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -602,30 +644,83 @@ class NativeShiftsView(
         root.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.cal_actual_times_info_header)
-                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
+                setTextColor(UiStyleHelper.parseColorCached(accentHex))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, Typeface.BOLD)
                 letterSpacing = 0.06f
+                setPadding(0, 0, 0, dp(10))
             }
         )
-        root.addView(
-            TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.cal_actual_times_info_body_1)
-                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                setLineSpacing(0f, 1.25f)
-                setPadding(0, dp(10), 0, dp(8))
+
+        fun addInfoSection(dotHex: String, titleText: String, bodyText: String, bottomMarginDp: Int) {
+            val box = LinearLayout(context).apply {
+                orientation = VERTICAL
+                background = UiStyleHelper.hairlineBg(context, altBg, 14f)
+                setPadding(dp(13), dp(10), dp(13), dp(10))
             }
-        )
-        root.addView(
-            TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.cal_actual_times_info_body_2)
-                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setLineSpacing(0f, 1.25f)
-                setPadding(0, 0, 0, dp(16))
+            val titleRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
             }
+            titleRow.addView(
+                View(context).apply { background = UiStyleHelper.ovalBg(dotHex) },
+                LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) }
+            )
+            titleRow.addView(
+                TextView(context).apply {
+                    text = titleText
+                    setTextColor(primaryColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTypeface(typeface, Typeface.BOLD)
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            box.addView(titleRow)
+            box.addView(
+                TextView(context).apply {
+                    text = bodyText
+                    setTextColor(secondaryColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setLineSpacing(0f, 1.22f)
+                    setPadding(0, dp(5), 0, 0)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            root.addView(
+                box,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(bottomMarginDp)
+                }
+            )
+        }
+
+        addInfoSection(
+            dotHex = accentHex,
+            titleText = DemoModeHelper.str(context, R.string.cal_actual_times_info_sec1_title),
+            bodyText = DemoModeHelper.str(context, R.string.cal_actual_times_info_body_1),
+            bottomMarginDp = 10
         )
+        if (balanceOn) {
+            addInfoSection(
+                dotHex = UiStyleHelper.positiveTextHex(context),
+                titleText = DemoModeHelper.str(context, R.string.cal_actual_times_info_sec2_title),
+                bodyText = DemoModeHelper.str(context, R.string.cal_actual_times_info_body_2, periodRangeStr),
+                bottomMarginDp = 10
+            )
+            addInfoSection(
+                dotHex = UiStyleHelper.warningIconHex(context),
+                titleText = DemoModeHelper.str(context, R.string.cal_actual_times_info_sec3_title),
+                bodyText = DemoModeHelper.str(context, R.string.cal_actual_times_info_body_3, todayStr),
+                bottomMarginDp = 14
+            )
+        } else {
+            addInfoSection(
+                dotHex = UiStyleHelper.warningIconHex(context),
+                titleText = DemoModeHelper.str(context, R.string.cal_actual_times_info_off_title),
+                bodyText = DemoModeHelper.str(context, R.string.cal_actual_times_info_off_body),
+                bottomMarginDp = 14
+            )
+        }
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
         val btnOk = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.cal_actual_times_info_ok)
@@ -640,7 +735,17 @@ class NativeShiftsView(
             }
         }
         root.addView(btnOk, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
-        post { dialog.show() }
+        post {
+            val hostAct = context as? Activity
+            if (!isAttachedToWindow || (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed))) {
+                return@post
+            }
+            if (prefs.getBoolean(PrefKeys.CAL_ACTUAL_TIMES_INFO_SHOWN, false)) {
+                return@post
+            }
+            prefs.edit().putBoolean(PrefKeys.CAL_ACTUAL_TIMES_INFO_SHOWN, true).apply()
+            dialog.show()
+        }
     }
 
     fun refreshFromCacheAndNetwork() {
@@ -648,12 +753,24 @@ class NativeShiftsView(
         loadMonth(forceNetwork = true, fromSwipe = false)
     }
 
+    fun reloadFromCacheAfterPastFetch() {
+        clearMemoryMonths()
+        adjacentDayMap = emptyMap()
+        adjacentLoadedMonths = emptySet()
+        currentMonthLoaded = false
+        lastRenderedRenderKey = null
+        loadMonth(forceNetwork = false, fromSwipe = false)
+    }
+
     fun isOnCurrentMonth(): Boolean = displayedMonth == YearMonth.now()
 
     private fun updateFocusBannerUi() {
         val hl = activeFocusHighlight
         if (hl == null) {
-            focusBannerBar.visibility = View.GONE
+            if (focusBannerBar.visibility != View.GONE) {
+                UiStyleHelper.beginSmoothLayoutTransition(this, 155L)
+                focusBannerBar.visibility = View.GONE
+            }
             return
         }
         val cardHex = UiStyleHelper.cardHex(context)
@@ -682,7 +799,10 @@ class NativeShiftsView(
         focusBannerCloseBtn.contentDescription = DemoModeHelper.str(context, R.string.focus_banner_clear_cd)
         focusBannerCloseBtn.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, mutedHex, 15))
         focusBannerCloseBtn.background = UiStyleHelper.rippleTransparentBg(context, 99f)
-        focusBannerBar.visibility = View.VISIBLE
+        if (focusBannerBar.visibility != View.VISIBLE) {
+            UiStyleHelper.beginSmoothLayoutTransition(this, 155L)
+            focusBannerBar.visibility = View.VISIBLE
+        }
     }
 
     internal fun syncFocusHighlightForDisplayedMonth() {
@@ -754,6 +874,12 @@ class NativeShiftsView(
     private fun updateLocalizedLabels() {
         val monthName = getMonthsFull(context)[displayedMonth.monthValue - 1]
         txtMonthTitle.text = "$monthName ${displayedMonth.year}"
+        btnTodayPill.text = DemoModeHelper.str(context, R.string.shifts_today_pill)
+        val nextTodayVis = if (isOnCurrentMonth()) View.GONE else View.VISIBLE
+        if (btnTodayPill.visibility != nextTodayVis) {
+            UiStyleHelper.beginSmoothLayoutTransition(headerRow, 150L)
+            btnTodayPill.visibility = nextTodayVis
+        }
         txtSummaryHint.text = DemoModeHelper.str(context, R.string.ui_56d5a02a)
         btnList.contentDescription = DemoModeHelper.str(context, R.string.cd_week_list)
         btnSearch.contentDescription = DemoModeHelper.str(context, R.string.ui_7dce5428)
@@ -830,6 +956,17 @@ class NativeShiftsView(
         return map to loadedKeys
     }
 
+    internal fun buildPrecomputedBalancesKey(
+        ym: YearMonth,
+        curLoaded: Boolean,
+        adjLoadedCount: Int
+    ): String {
+        val isDemo = DemoModeHelper.isDemoEnabled(context)
+        val anchor = context.numeronPrefs().getString(PrefKeys.SHIFT_PERIOD_ANCHOR_ISO, "2026-12-28").orEmpty()
+        val demoKey = if (isDemo) DemoModeHelper.getDemoShiftChangeKey(context) else ""
+        return "$ym|$isDemo|${PeriodBalanceManager.version}|$curLoaded|$adjLoadedCount|$anchor|$demoKey"
+    }
+
     private fun precomputeMonthPeriodBalancesSync(
         ym: YearMonth,
         monthData: MonthDisplayData?,
@@ -837,9 +974,8 @@ class NativeShiftsView(
         curLoaded: Boolean,
         adjLoaded: Set<String>
     ): Pair<String, Map<LocalDate, PeriodBalanceResult?>> {
-        val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
-        val key = "${ym}|${PeriodBalanceManager.version}|$curLoaded|${adjLoaded.size}|$balanceEnabled"
-        if (!balanceEnabled) return key to emptyMap()
+        val isDemo = DemoModeHelper.isDemoEnabled(context)
+        val key = buildPrecomputedBalancesKey(ym, curLoaded, adjLoaded.size)
         val combined = LinkedHashMap<LocalDate, CalendarDisplayDay>(adjMap)
         monthData?.days?.let { combined.putAll(it) }
         val availableMonths = LinkedHashSet<String>().apply {
@@ -854,13 +990,18 @@ class NativeShiftsView(
         while (!weekStart.isAfter(endSunday)) {
             val period = resolvePeriodRange(weekStart, anchorMonday)
             if (!result.containsKey(period.start)) {
-                result[period.start] = PeriodBalanceManager.computePeriodBalance(
-                    context = context,
-                    periodStart = period.start,
-                    periodEnd = period.end,
-                    combinedDayMap = combined,
-                    availableMonths = availableMonths
-                )
+                result[period.start] = if (isDemo) {
+                    DemoModeHelper.computeDemoPeriodBalance(context, period.start, period.end, combined)
+                } else {
+                    PeriodBalanceManager.computePeriodBalance(
+                        context = context,
+                        periodStart = period.start,
+                        periodEnd = period.end,
+                        combinedDayMap = combined,
+                        availableMonths = availableMonths,
+                        requireBalanceEnabled = false
+                    )
+                }
             }
             weekStart = weekStart.plusWeeks(1)
         }
@@ -887,8 +1028,11 @@ class NativeShiftsView(
         val dlVer = NumeronCacheStore.requestDeadlinesVersion
         val notesVer = DayNotesManager.version
         val medalVer = HolidayMedalHelper.version
+        val unitMergeVer = ShiftDomainUtils.unitMergeVersion
+        val salaryVer = ShiftAllowanceHelper.version
+        val demoChangeKey = if (isDemo) DemoModeHelper.getDemoShiftChangeKey(context) else ""
         val focusKey = activeFocusHighlight?.let { "${it.startDate}_${it.endDate}_${it.highlightCells}_${it.accentHex}" }.orEmpty()
-        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesVer|$reqCacheTs|$dlVer|$notesVer|$medalVer|${LocalDate.now()}|$focusKey|$selectedPeriodStart|$isCenterWeekListActive"
+        return "$displayedMonth|$en|$isDemo|$demoChangeKey|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$unitMergeVer|$salaryVer|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesVer|$reqCacheTs|$dlVer|$notesVer|$medalVer|${LocalDate.now()}|$focusKey|$selectedPeriodStart|$isCenterWeekListActive"
     }
 
     internal fun renderCalendarGridIfChanged(forceRender: Boolean = false) {
@@ -1207,8 +1351,11 @@ class NativeShiftsView(
             NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, nextYm.year, nextYm.monthValue)?.days?.let { adjMap.putAll(it) }
             HolidayMedalHelper.preloadYears(context, listOf(ym.year, prevYm.year, nextYm.year))
             adjacentDayMap = adjMap
-            adjacentLoadedMonths = emptySet()
-            currentMonthLoaded = false
+            adjacentLoadedMonths = setOf(prevYm.toString(), nextYm.toString())
+            currentMonthLoaded = true
+            val demoPre = precomputeMonthPeriodBalancesSync(ym, currentData, adjMap, true, adjacentLoadedMonths)
+            precomputedBalancesKey = demoPre.first
+            precomputedPeriodBalances = demoPre.second
             renderCalendarGridIfChanged()
             return
         }
@@ -1828,7 +1975,9 @@ class NativeShiftsView(
             combinedMap = combinedMap,
             onRequestClick = { reqStart, _ ->
                 openTargetFromRequest(reqStart) {
-                    showAllowanceBottomSheet(periodTitle, summary, onDismissReturn)
+                    val retYm = displayedMonth
+                    val retName = getMonthsFull(context)[retYm.monthValue - 1]
+                    showAllowanceBottomSheet("$retName ${retYm.year}", lastMonthAllowance, onDismissReturn)
                 }
             },
             onDismissReturn = onDismissReturn,
@@ -1841,7 +1990,12 @@ class NativeShiftsView(
 
     internal fun isOtherLocationShift(shift: CalendarDisplayShift, homeUnitRaw: String): Boolean {
         if (shift.location.isBlank()) return false
-        return ShiftDomainUtils.isOtherLocation(homeUnitRaw, shift.location, shift.rawTitle)
+        return ShiftDomainUtils.isOtherLocation(
+            homeUnitRaw,
+            ShiftDomainUtils.getUnitMergeMap(context),
+            shift.location,
+            shift.rawTitle
+        )
     }
 
     internal fun pickShiftRgb(

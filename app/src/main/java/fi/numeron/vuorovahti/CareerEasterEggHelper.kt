@@ -18,7 +18,6 @@ import android.widget.LinearLayout.HORIZONTAL
 import android.widget.LinearLayout.LayoutParams
 import android.widget.LinearLayout.VERTICAL
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +70,73 @@ internal data class StreakFinishBanner(
 )
 
 internal object CareerEasterEggHelper {
+
+    fun detectRareDay(
+        context: Context,
+        date: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): RareDayBadge? {
+        if (date.monthValue == 2 && date.dayOfMonth == 29) {
+            return RareDayBadge(
+                kind = RareDayKind.LEAP_DAY,
+                glyph = "29",
+                shortLabel = DemoModeHelper.str(context, R.string.rare_day_leap_short),
+                fullLabel = DemoModeHelper.str(context, R.string.rare_day_leap_full)
+            )
+        }
+        if (date.dayOfWeek == DayOfWeek.FRIDAY && date.dayOfMonth == 13) {
+            return RareDayBadge(
+                kind = RareDayKind.FRIDAY_13TH,
+                glyph = "♣",
+                shortLabel = DemoModeHelper.str(context, R.string.rare_day_fri13_short),
+                fullLabel = DemoModeHelper.str(context, R.string.rare_day_fri13_full)
+            )
+        }
+        val startOffset = zone.rules.getOffset(date.atStartOfDay(zone).toInstant())
+        val endOffset = zone.rules.getOffset(date.plusDays(1).atStartOfDay(zone).toInstant())
+        if (startOffset != endOffset) {
+            val diffHours = (endOffset.totalSeconds - startOffset.totalSeconds) / 3600
+            val sign = if (diffHours > 0) "+${diffHours}h" else "${diffHours}h"
+            return RareDayBadge(
+                kind = RareDayKind.DST_CHANGE,
+                glyph = "⌚",
+                shortLabel = DemoModeHelper.str(context, R.string.rare_day_dst_short, sign),
+                fullLabel = DemoModeHelper.str(context, R.string.rare_day_dst_full, sign)
+            )
+        }
+        if (date.monthValue == 6 && (date.dayOfMonth == 20 || date.dayOfMonth == 21)) {
+            return RareDayBadge(
+                kind = RareDayKind.SUMMER_SOLSTICE,
+                glyph = "☀",
+                shortLabel = DemoModeHelper.str(context, R.string.rare_day_summer_short),
+                fullLabel = DemoModeHelper.str(context, R.string.rare_day_summer_full)
+            )
+        }
+        if (date.monthValue == 12 && (date.dayOfMonth == 21 || date.dayOfMonth == 22)) {
+            return RareDayBadge(
+                kind = RareDayKind.WINTER_SOLSTICE,
+                glyph = "☾",
+                shortLabel = DemoModeHelper.str(context, R.string.rare_day_winter_short),
+                fullLabel = DemoModeHelper.str(context, R.string.rare_day_winter_full)
+            )
+        }
+        return null
+    }
+
+    fun detectCompletedStreakFinish(
+        context: Context,
+        shifts: List<WorkShift>,
+        completedOutDt: LocalDateTime
+    ): StreakFinishBanner? {
+        val raw = detectCompletedStreakFinish(shifts, completedOutDt, DemoModeHelper.isEnglish(context)) ?: return null
+        val count = Regex("^(\\d+)").find(raw.message)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: return raw
+        val localizedMsg = when (raw.kind) {
+            "NIGHT_STREAK" -> DemoModeHelper.str(context, R.string.streak_finish_night_msg, count)
+            "SIX_SHIFT_STREAK" -> DemoModeHelper.str(context, R.string.streak_finish_six_msg, count)
+            else -> raw.message
+        }
+        return raw.copy(message = localizedMsg)
+    }
 
     fun detectRareDay(
         date: LocalDate,
@@ -173,7 +239,7 @@ internal object CareerEasterEggHelper {
                     message = if (en) {
                         "$nightRun-night run wrapped — sleep well"
                     } else {
-                        "$nightRun yövuoron putki taputeltu — hyviä unia"
+                        "$nightRun yövuoron putki taputeltu – hyviä unia"
                     }
                 )
             }
@@ -202,7 +268,7 @@ internal object CareerEasterEggHelper {
                     message = if (en) {
                         "$nonNightRun shifts in a row done — time to recharge"
                     } else {
-                        "$nonNightRun työvuoroa putkeen — nyt kunnon lepo"
+                        "$nonNightRun työvuoroa putkeen – nyt kunnon lepo"
                     }
                 )
             }
@@ -314,50 +380,33 @@ internal object CareerEasterEggHelper {
     private fun fmtInt(n: Long, en: Boolean): String =
         ShiftDomainUtils.formatDecimal(n.toDouble(), en, decimals = 0)
 
-    private fun resolveCareerArchetype(snap: CareerTotalsSnapshot, en: Boolean): Pair<String, String> {
-        val total = snap.shiftCount.coerceAtLeast(1L).toDouble()
+    internal fun resolveCareerArchetypeKeyPure(snap: CareerTotalsSnapshot): String {
+        if (snap.shiftCount <= 0L) return "rookie"
+        val total = snap.shiftCount.toDouble()
         val nightPct = snap.nightShifts / total
         val evePct = snap.eveningShifts / total
         val mornPct = snap.morningShifts / total
         val wkndPct = snap.weekendShifts / total
         return when {
-            snap.shiftCount == 0L -> if (en) {
-                "🌱" to "Rookie Stamper"
-            } else {
-                "🌱" to "Tuore leimaaja"
-            }
-            nightPct >= 0.25 -> if (en) {
-                "🦉" to "Night Watch Captain"
-            } else {
-                "🦉" to "Yövuorojen vartija"
-            }
-            snap.nightShifts == 0L && snap.shiftCount >= 50L -> if (en) {
-                "☀️" to "Defender of Daylight"
-            } else {
-                "☀️" to "Päivänvalon puolustaja"
-            }
-            wkndPct >= 0.30 -> if (en) {
-                "🛡️" to "Weekend Backbone"
-            } else {
-                "🛡️" to "Viikonloppujen selkäranka"
-            }
-            evePct >= 0.56 -> if (en) {
-                "🌆" to "Evening Shift Legend"
-            } else {
-                "🌆" to "Iltavuorojen legenda"
-            }
-            mornPct >= 0.56 -> if (en) {
-                "🌅" to "Early Bird Commander"
-            } else {
-                "🌅" to "Aamuvuorojen päällikkö"
-            }
-            else -> if (en) {
-                "⚡" to "All-Round Shift Ace"
-            } else {
-                "⚡" to "Vuorotyön jokapaikanhöylä"
-            }
+            nightPct >= 0.25 -> "night"
+            wkndPct >= 0.30 -> "weekend"
+            evePct >= 0.56 -> "evening"
+            mornPct >= 0.56 -> "morning"
+            snap.nightShifts == 0L && snap.shiftCount >= 50L -> "daylight"
+            else -> "allround"
         }
     }
+
+    private fun resolveCareerArchetype(context: Context, snap: CareerTotalsSnapshot): Pair<String, String> =
+        when (resolveCareerArchetypeKeyPure(snap)) {
+            "rookie" -> "🌱" to DemoModeHelper.str(context, R.string.absurd_arch_rookie)
+            "night" -> "🦉" to DemoModeHelper.str(context, R.string.absurd_arch_night)
+            "weekend" -> "🛡️" to DemoModeHelper.str(context, R.string.absurd_arch_weekend)
+            "evening" -> "🌆" to DemoModeHelper.str(context, R.string.absurd_arch_evening)
+            "morning" -> "🌅" to DemoModeHelper.str(context, R.string.absurd_arch_morning)
+            "daylight" -> "☀️" to DemoModeHelper.str(context, R.string.absurd_arch_daylight)
+            else -> "⚡" to DemoModeHelper.str(context, R.string.absurd_arch_allround)
+        }
 
     private data class CurrentYearFunMoney(
         val year: Int,
@@ -377,6 +426,7 @@ internal object CareerEasterEggHelper {
         var activeMonths = 0
         var monthlyCount = 0
         var monthlyBasePaySum = 0.0
+        var monthlyFullBasePaySum = 0.0
         var monthlyAllowSum = 0.0
         var workFactorSum = 0.0
         var hourlyBasePaySum = 0.0
@@ -417,8 +467,8 @@ internal object CareerEasterEggHelper {
                     hourlyBasePaySum += est.basePayEuros
                 }
             }
-            val sal = ShiftAllowanceHelper.resolveSalaryForDate(context, mEnd)
-            if (sal != null && sal.mode == ShiftAllowanceHelper.SALARY_MODE_MONTHLY && sal.value > 0.0) {
+            val proratedMonthly = ShiftAllowanceHelper.resolveProratedMonthlySalaryValue(context, ym)
+            if (proratedMonthly != null && proratedMonthly > 0.0) {
                 val wf = ShiftAllowanceHelper.resolveMonthAverageWorkTimeFactor(context, ym)
                 val monthFraction = if (month == today.monthValue) {
                     today.dayOfMonth.toDouble() / ym.lengthOfMonth().toDouble()
@@ -426,7 +476,8 @@ internal object CareerEasterEggHelper {
                     1.0
                 }
                 monthlyCount++
-                monthlyBasePaySum += sal.value * wf * monthFraction
+                monthlyFullBasePaySum += proratedMonthly * wf
+                monthlyBasePaySum += proratedMonthly * wf * monthFraction
                 monthlyAllowSum += monthAllow
                 workFactorSum += wf
             }
@@ -451,7 +502,7 @@ internal object CareerEasterEggHelper {
             curYearMonthHasData = curYearMonthHasData,
             curYearMonthAllowEur = curYearMonthAllowEur,
             curYearMonthlyCount = monthlyCount,
-            curYearMonthlyBasePaySum = monthlyBasePaySum,
+            curYearMonthlyBasePaySum = monthlyFullBasePaySum,
             curYearMonthlyAllowSum = monthlyAllowSum,
             curYearWorkFactorSum = workFactorSum
         )
@@ -465,7 +516,9 @@ internal object CareerEasterEggHelper {
         val extrasEur = allowEurSum + compsEur + (otTotals.cashEuros ?: 0.0)
         val extrasAndVacEur = extrasEur + vacIncEur + bonusEur
         val basePay = monthlyBasePaySum + hourlyBasePaySum
-        val taxPct = ShiftAllowanceHelper.getTaxPercent(context)
+        val taxPct = ShiftAllowanceHelper.resolveYearlyTaxCoverage(context, year, today)
+            .takeIf { it.isSufficientForNet }
+            ?.weightedAverageTaxPercent
         val ded = if (taxPct != null && (basePay + extrasAndVacEur) > 0.0) {
             ShiftAllowanceHelper.computeYearlyDeductionEstimatePure(
                 basePayEuros = basePay,
@@ -511,7 +564,7 @@ internal object CareerEasterEggHelper {
         }
         headerRow.addView(
             TextView(context).apply {
-                text = if (en) "ABSURD CAREER STATS" else "ABSURDIT URATILASTOT"
+                text = DemoModeHelper.str(context, R.string.absurd_sheet_header)
                 setTextColor(accentColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, Typeface.BOLD)
@@ -544,14 +597,7 @@ internal object CareerEasterEggHelper {
         )
 
         val maxScrollH = (context.resources.displayMetrics.heightPixels * 0.78f).toInt()
-        val scroll = object : ScrollView(context) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxScrollH, MeasureSpec.AT_MOST))
-            }
-        }.apply {
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            addView(contentHost)
-        }
+        val scroll = UiStyleHelper.createMaxHeightScrollView(context, maxScrollH, contentHost)
         root.addView(
             UiStyleHelper.wrapScrollWithTopEdgeFade(context, scroll),
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
@@ -585,11 +631,52 @@ internal object CareerEasterEggHelper {
 
                 contentHost.removeAllViews()
 
+                val openPastFetchFromCareer: () -> Unit = {
+                    dialog.dismiss()
+                    MainActivity.findIn(context)?.openSettingsToTab(0, scrollToPastFetch = true)
+                }
+                if (snap.shiftCount <= 0L || snap.totalMins <= 0L) {
+                    YearlyShowcaseHelper.buildCareerHistoryPromptCard(
+                        context = context,
+                        coveredMonths = 0,
+                        isEmpty = true,
+                        onOpenPastFetch = openPastFetchFromCareer
+                    )?.let { emptyCard ->
+                        contentHost.addView(
+                            emptyCard,
+                            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                                topMargin = context.dp(4)
+                                bottomMargin = context.dp(10)
+                            }
+                        )
+                    }
+                    UiStyleHelper.animateFadeIn(contentHost, 150L)
+                    return@withContext
+                }
+
+                YearlyShowcaseHelper.buildCareerHistoryPromptCard(
+                    context = context,
+                    coveredMonths = snap.coveredMonths,
+                    isEmpty = false,
+                    onOpenPastFetch = openPastFetchFromCareer,
+                    onDismissed = { promptView ->
+                        UiStyleHelper.beginSmoothLayoutTransition(contentHost, 160L)
+                        promptView.visibility = View.GONE
+                    }
+                )?.let { promptCard ->
+                    contentHost.addView(
+                        promptCard,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = context.dp(10)
+                        }
+                    )
+                }
+
                 val totalHours: Double = snap.totalMins / 60.0
                 val fullDaysWorked: Double = snap.totalMins / (24.0 * 60.0)
                 val nightDays: Double = snap.nightMins / (24.0 * 60.0)
                 val level: Int = (totalHours / 250.0).toInt().coerceAtLeast(1)
-                val (archIcon, archTitle) = resolveCareerArchetype(snap, en)
+                val (archIcon, archTitle) = resolveCareerArchetype(context, snap)
 
                 val coffeeCups: Long = max(snap.shiftCount, (totalHours / 7.5).roundToLong()) * 2L
                 val coffeeLiters: Long = (coffeeCups * 0.2).roundToLong()
@@ -602,10 +689,11 @@ internal object CareerEasterEggHelper {
                 val heartbeatsMillions: Double = (snap.totalMins * 72.0) / 1_000_000.0
                 val songsPlayed: Long = (snap.totalMins / 3.5).roundToLong()
 
+                val moShort = DemoModeHelper.str(context, R.string.unit_month_short)
                 val spanText = when {
                     snap.firstYear == null -> ""
-                    snap.firstYear == snap.lastYear -> "${snap.firstYear} • ${snap.coveredMonths} ${if (en) "mo" else "kk"}"
-                    else -> "${snap.firstYear}–${snap.lastYear} • ${snap.coveredMonths} ${if (en) "mo" else "kk"}"
+                    snap.firstYear == snap.lastYear -> "${snap.firstYear} • ${snap.coveredMonths} $moShort"
+                    else -> "${snap.firstYear}–${snap.lastYear} • ${snap.coveredMonths} $moShort"
                 }
                 if (spanText.isNotEmpty()) {
                     spanBadgeTv.text = spanText
@@ -672,7 +760,7 @@ internal object CareerEasterEggHelper {
 
                 heroCard.addView(
                     TextView(context).apply {
-                        text = if (en) "NON-STOP 24/7 EQUIVALENT" else "TAUKOAMATON PUTKI"
+                        text = DemoModeHelper.str(context, R.string.absurd_hero_nonstop_kicker)
                         setTextColor(mutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                         setTypeface(typeface, Typeface.BOLD)
@@ -682,7 +770,7 @@ internal object CareerEasterEggHelper {
                 )
                 heroCard.addView(
                     TextView(context).apply {
-                        text = "${ShiftDomainUtils.formatDecimal(fullDaysWorked, en, 1)} ${if (en) "days" else "vrk"}"
+                        text = "${ShiftDomainUtils.formatDecimal(fullDaysWorked, en, 1)} ${DemoModeHelper.str(context, R.string.unit_days_24h_short)}"
                         setTextColor(primaryColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
                         setTypeface(typeface, Typeface.BOLD)
@@ -692,11 +780,7 @@ internal object CareerEasterEggHelper {
                 )
                 heroCard.addView(
                     TextView(context).apply {
-                        text = if (en) {
-                            "If you clocked in and never slept, ate, or blinked once."
-                        } else {
-                            "Jos olisit leimannut sisään etkä nukkunut, syönyt tai räpyttänyt silmiä kertaakaan."
-                        }
+                        text = DemoModeHelper.str(context, R.string.absurd_hero_nonstop_sub)
                         setTextColor(secondaryColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         setLineSpacing(0f, 1.18f)
@@ -719,9 +803,9 @@ internal object CareerEasterEggHelper {
                         valueTextSizeSp = 13.5f,
                         singleLineLabel = false
                     )
-                addHeroMetric(fmtInt(snap.shiftCount, en), if (en) "shifts" else "vuoroa", true)
-                addHeroMetric("${ShiftDomainUtils.formatHoursDecimal(snap.totalMins.toInt(), en)} h", if (en) "hours" else "tuntia", true)
-                addHeroMetric(fmtInt(snap.weekendShifts, en), if (en) "weekends" else "vkl-vuoroa", false)
+                addHeroMetric(fmtInt(snap.shiftCount, en), DemoModeHelper.str(context, R.string.absurd_hero_shifts_lbl), true)
+                addHeroMetric("${ShiftDomainUtils.formatHoursDecimal(snap.totalMins.toInt(), en)} h", DemoModeHelper.str(context, R.string.absurd_hero_hours_lbl), true)
+                addHeroMetric(fmtInt(snap.weekendShifts, en), DemoModeHelper.str(context, R.string.absurd_hero_weekends_lbl), false)
                 heroCard.addView(heroStrip)
                 registerBlock(heroCard)
 
@@ -846,28 +930,25 @@ internal object CareerEasterEggHelper {
                 addBentoRow(
                     buildBentoTile(
                         icon = "☕",
-                        title = if (en) "Coffee reservoir" else "Kahvikuppisaldo",
+                        title = DemoModeHelper.str(context, R.string.absurd_tile_coffee_title),
                         bigValue = fmtInt(coffeeCups, en),
-                        unitLabel = if (en) "cups" else "kpl",
-                        detail = if (en) {
-                            "~${fmtInt(coffeeLiters, true)} L — fills ${ShiftDomainUtils.formatDecimal(bathtubs, true, 1)} bathtubs."
-                        } else {
-                            "~${fmtInt(coffeeLiters, false)} l – täyttäisi ${ShiftDomainUtils.formatDecimal(bathtubs, false, 1)} kylpyammetta."
-                        },
+                        unitLabel = DemoModeHelper.str(context, R.string.absurd_tile_coffee_unit),
+                        detail = DemoModeHelper.str(
+                            context,
+                            R.string.absurd_tile_coffee_detail,
+                            fmtInt(coffeeLiters, en),
+                            ShiftDomainUtils.formatDecimal(bathtubs, en, 1)
+                        ),
                         toneTriple = warnTriple,
                         accentTileHex = UiStyleHelper.warningAccentHex(context),
                         extraView = coffeeGauge
                     ),
                     buildBentoTile(
                         icon = "🦥",
-                        title = if (en) "Sloth-speed career" else "Laiskiaiskerroin",
+                        title = DemoModeHelper.str(context, R.string.absurd_tile_sloth_title),
                         bigValue = ShiftDomainUtils.formatDecimal(slothYears, en, 1),
-                        unitLabel = if (en) "yrs" else "v",
-                        detail = if (en) {
-                            "If a three-toed sloth worked 1 focused hour per day."
-                        } else {
-                            "Kolmivarvaslaiskiaisen 1 h/pv -tahdilla uurastettuna."
-                        },
+                        unitLabel = DemoModeHelper.str(context, R.string.absurd_tile_sloth_unit),
+                        detail = DemoModeHelper.str(context, R.string.absurd_tile_sloth_detail),
                         toneTriple = posTriple,
                         accentTileHex = UiStyleHelper.positiveAccentHex(context)
                     )
@@ -893,11 +974,10 @@ internal object CareerEasterEggHelper {
                 }
                 spaceTop.addView(
                     TextView(context).apply {
-                        text = if (hasCommute) {
-                            if (en) "🚀 COMMUTE TO THE MOON" else "🚀 TYÖMATKA KOHTI KUUTA"
-                        } else {
-                            if (en) "🛰️ ISS SPACE ORBITS" else "🛰️ ISS-AVARUUSASEMAN KIERROKSET"
-                        }
+                        text = DemoModeHelper.str(
+                            context,
+                            if (hasCommute) R.string.absurd_space_moon_title else R.string.absurd_space_iss_title
+                        )
                         setTextColor(accentColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                         setTypeface(typeface, Typeface.BOLD)
@@ -910,7 +990,7 @@ internal object CareerEasterEggHelper {
                         text = if (hasCommute) {
                             "${ShiftDomainUtils.formatDecimal(moonPct, en, 1)} %"
                         } else {
-                            "${fmtInt(issOrbits, en)} ${if (en) "orbits" else "krs"}"
+                            "${fmtInt(issOrbits, en)} ${DemoModeHelper.str(context, R.string.absurd_space_orbits_unit)}"
                         }
                         setTextColor(UiStyleHelper.parseColorCached(infoTriple.third))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -939,17 +1019,9 @@ internal object CareerEasterEggHelper {
                     TextView(context).apply {
                         text = if (hasCommute) {
                             val kmStr = ShiftDomainUtils.formatDecimal(snap.totalCommuteKm, en, 0)
-                            if (en) {
-                                "$kmStr km out of 384,400 km to the Moon • ISS circled Earth ${fmtInt(issOrbits, true)}× during your shifts."
-                            } else {
-                                "$kmStr km ajettu 384 400 km:n kuumatkasta • ISS kiersi Maan ${fmtInt(issOrbits, false)} kertaa vuorojesi aikana."
-                            }
+                            DemoModeHelper.str(context, R.string.absurd_space_moon_detail, kmStr, fmtInt(issOrbits, en))
                         } else {
-                            if (en) {
-                                "The International Space Station completed ${fmtInt(issOrbits, true)} full 90-minute orbits while you were on shift."
-                            } else {
-                                "Kansainvälinen avaruusasema ehti kiertää maapallon (90 min) ${fmtInt(issOrbits, false)} kertaa vuorojesi aikana."
-                            }
+                            DemoModeHelper.str(context, R.string.absurd_space_iss_detail, fmtInt(issOrbits, en))
                         }
                         setTextColor(mutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
@@ -962,27 +1034,19 @@ internal object CareerEasterEggHelper {
                 addBentoRow(
                     buildBentoTile(
                         icon = "🎬",
-                        title = if (en) "LOTR extended" else "Sormusten herra",
+                        title = DemoModeHelper.str(context, R.string.absurd_tile_lotr_title),
                         bigValue = "${fmtInt(lotrRuns, en)}×",
                         unitLabel = "",
-                        detail = if (en) {
-                            "Entire 11h 22m extended trilogy back-to-back."
-                        } else {
-                            "Koko 11 h 22 min laajennettu trilogia alusta loppuun."
-                        },
+                        detail = DemoModeHelper.str(context, R.string.absurd_tile_lotr_detail),
                         toneTriple = reqTriple,
                         accentTileHex = UiStyleHelper.allowanceNightDotHex(context)
                     ),
                     buildBentoTile(
                         icon = "🧖",
-                        title = if (en) "Earned saunas" else "Ansaitut saunat",
+                        title = DemoModeHelper.str(context, R.string.absurd_tile_sauna_title),
                         bigValue = fmtInt(saunaSessions, en),
-                        unitLabel = if (en) "×" else "kpl",
-                        detail = if (en) {
-                            "One proper 45-min sauna session per 45 min worked."
-                        } else {
-                            "Yhdet 45 minuutin löylyt jokaista 45 minuutin työrupeamaa kohden."
-                        },
+                        unitLabel = DemoModeHelper.str(context, R.string.absurd_tile_sauna_unit),
+                        detail = DemoModeHelper.str(context, R.string.absurd_tile_sauna_detail),
                         toneTriple = warnTriple,
                         accentTileHex = UiStyleHelper.warningAccentHex(context)
                     )
@@ -1009,11 +1073,10 @@ internal object CareerEasterEggHelper {
                 }
                 owlTop.addView(
                     TextView(context).apply {
-                        text = if (snap.nightMins > 0L) {
-                            if (en) "🦉 NIGHT-OWL QUOTA" else "🦉 YÖKYÖPELIN VUOROKAUDET"
-                        } else {
-                            if (en) "☀️ DAYLIGHT DEFENDER" else "☀️ PÄIVÄNVALON PUOLUSTAJA"
-                        }
+                        text = DemoModeHelper.str(
+                            context,
+                            if (snap.nightMins > 0L) R.string.absurd_owl_title else R.string.absurd_daylight_title
+                        )
                         setTextColor(UiStyleHelper.parseColorCached(reqTriple.third))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                         setTypeface(typeface, Typeface.BOLD)
@@ -1024,9 +1087,9 @@ internal object CareerEasterEggHelper {
                 owlTop.addView(
                     TextView(context).apply {
                         text = if (snap.nightMins > 0L) {
-                            "${ShiftDomainUtils.formatDecimal(nightDays, en, 1)} ${if (en) "days" else "vrk"}"
+                            "${ShiftDomainUtils.formatDecimal(nightDays, en, 1)} ${DemoModeHelper.str(context, R.string.unit_days_24h_short)}"
                         } else {
-                            if (en) "100 % daylight" else "100 % päivänvaloa"
+                            DemoModeHelper.str(context, R.string.absurd_daylight_badge)
                         }
                         setTextColor(primaryColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -1052,17 +1115,15 @@ internal object CareerEasterEggHelper {
                 owlCard.addView(
                     TextView(context).apply {
                         text = if (snap.nightMins > 0L) {
-                            if (en) {
-                                "$dayPctInt % day/evening • $nightPctInt % night — stacked into ${ShiftDomainUtils.formatDecimal(nightDays, true, 1)} full 24h nights."
-                            } else {
-                                "$dayPctInt % päivä/ilta • $nightPctInt % yö – yövuoroissa valvottu yhteensä ${ShiftDomainUtils.formatDecimal(nightDays, false, 1)} täyttä vuorokautta."
-                            }
+                            DemoModeHelper.str(
+                                context,
+                                R.string.absurd_owl_detail,
+                                dayPctInt,
+                                nightPctInt,
+                                ShiftDomainUtils.formatDecimal(nightDays, en, 1)
+                            )
                         } else {
-                            if (en) {
-                                "Zero night shifts in archive — the owls are faithfully covering the graveyard shift for you."
-                            } else {
-                                "Yhtään yövuoroa ei ole kertynyt – pöllöt hoitavat yövuorot puolestasi."
-                            }
+                            DemoModeHelper.str(context, R.string.absurd_daylight_detail)
                         }
                         setTextColor(mutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
@@ -1075,27 +1136,19 @@ internal object CareerEasterEggHelper {
                 addBentoRow(
                     buildBentoTile(
                         icon = "🏃",
-                        title = if (en) "Marathon pace" else "Maratonsuorite",
+                        title = DemoModeHelper.str(context, R.string.absurd_tile_marathon_title),
                         bigValue = fmtInt(marathons, en),
-                        unitLabel = if (en) "runs" else "kpl",
-                        detail = if (en) {
-                            "At 4.2h per 42.2 km. Your knees are grateful."
-                        } else {
-                            "4,2 h / 42,2 km -tahdilla. Polvet kiittävät, ettei tarvinnut juosta."
-                        },
+                        unitLabel = DemoModeHelper.str(context, R.string.absurd_tile_marathon_unit),
+                        detail = DemoModeHelper.str(context, R.string.absurd_tile_marathon_detail),
                         toneTriple = infoTriple,
                         accentTileHex = accentHex
                     ),
                     buildBentoTile(
                         icon = "❤️",
-                        title = if (en) "Heartbeats" else "Sydämenlyönnit",
+                        title = DemoModeHelper.str(context, R.string.absurd_tile_heart_title),
                         bigValue = ShiftDomainUtils.formatDecimal(heartbeatsMillions, en, 1),
-                        unitLabel = if (en) "M" else "milj.",
-                        detail = if (en) {
-                            "Estimated at ~72 bpm across all your shifts."
-                        } else {
-                            "Arviolta ~72 lyöntiä/min työvuorojesi aikana."
-                        },
+                        unitLabel = DemoModeHelper.str(context, R.string.absurd_tile_heart_unit),
+                        detail = DemoModeHelper.str(context, R.string.absurd_tile_heart_detail),
                         toneTriple = negTriple,
                         accentTileHex = UiStyleHelper.negativeAccentHex(context)
                     )
@@ -1105,27 +1158,19 @@ internal object CareerEasterEggHelper {
                 addBentoRow(
                     buildBentoTile(
                         icon = "🎵",
-                        title = if (en) "Soundtrack" else "Työvuorosoittolista",
+                        title = DemoModeHelper.str(context, R.string.absurd_tile_songs_title),
                         bigValue = fmtInt(songsPlayed, en),
-                        unitLabel = if (en) "songs" else "biisiä",
-                        detail = if (en) {
-                            "Average 3.5-min tracks back-to-back while working."
-                        } else {
-                            "Keskimäärin 3,5 min kappaleita vuorojesi ajalta."
-                        },
+                        unitLabel = DemoModeHelper.str(context, R.string.absurd_tile_songs_unit),
+                        detail = DemoModeHelper.str(context, R.string.absurd_tile_songs_detail),
                         toneTriple = reqTriple,
                         accentTileHex = UiStyleHelper.allowanceNightDotHex(context)
                     ),
                     buildBentoTile(
                         icon = "🗓️",
-                        title = if (en) "Weekend warrior" else "Viikonloppusoturi",
+                        title = DemoModeHelper.str(context, R.string.absurd_tile_weekend_title),
                         bigValue = fmtInt(snap.weekendShifts, en),
-                        unitLabel = if (en) "shifts" else "vuoroa",
-                        detail = if (en) {
-                            "Saturdays & Sundays keeping the wheels turning."
-                        } else {
-                            "Lauantait ja sunnuntait, jolloin rattaat pyörivät."
-                        },
+                        unitLabel = DemoModeHelper.str(context, R.string.absurd_hero_shifts_lbl),
+                        detail = DemoModeHelper.str(context, R.string.absurd_tile_weekend_detail),
                         toneTriple = posTriple,
                         accentTileHex = UiStyleHelper.positiveAccentHex(context)
                     )
@@ -1260,11 +1305,7 @@ internal object CareerEasterEggHelper {
                 // 8. Epätieteellinen sertifikaatti -alatunniste
                 contentHost.addView(
                     TextView(context).apply {
-                        text = if (en) {
-                            "Calculated purely for fun from your local archive — not valid for taxes or union negotiations."
-                        } else {
-                            "Laskettu arkistostasi pilke silmäkulmassa – ei kelpaa verottajalle eikä TES-neuvotteluihin."
-                        }
+                        text = DemoModeHelper.str(context, R.string.absurd_footer_disclaimer)
                         setTextColor(mutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                         gravity = Gravity.CENTER

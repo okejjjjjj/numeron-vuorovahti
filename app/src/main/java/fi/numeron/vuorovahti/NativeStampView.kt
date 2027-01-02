@@ -95,7 +95,6 @@ class NativeStampView(
     private var lastRenderedClockOutReady: Boolean? = null
     private var cachedNextShiftModel: NextShiftDisplayModel? = null
     private var cachedVacationCountdown: VacationCountdownModel? = null
-    private var cachedNextOffStreak: NextOffStreakModel? = null
     internal var cachedWorkShifts: List<WorkShift>? = null
     private var cachedPeriodBalance: PeriodBalanceResult? = null
     private var extraStampPairsLoaded: Int = 0
@@ -162,7 +161,6 @@ class NativeStampView(
     private val txtPeriodBalance: TextView
     private val txtNextShift: TextView
     private val txtVacationCountdown: TextView
-    private val txtNextOffStreak: TextView
 
     private val txtStampCaption: TextView
     private val btnPunch: Button
@@ -382,7 +380,8 @@ class NativeStampView(
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 val targetDate = resolveDayExtrasTargetDate(currentState)
-                DayExtrasDialogs.showAddChooserDialog(context, targetDate) {
+                val numComments = NumeronCacheStore.getMemoryCachedNumeronComments(context)?.get(targetDate).orEmpty()
+                DayExtrasDialogs.showAddChooserDialog(context, targetDate, numComments) {
                     updateDayExtrasButton()
                 }
             }
@@ -460,24 +459,12 @@ class NativeStampView(
             }
         )
 
-        txtNextOffStreak = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            visibility = View.GONE
-            UiStyleHelper.applyTabularNums(this)
-        }
-        todayCard.addView(
-            txtNextOffStreak,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(4)
-            }
-        )
 
         txtDayExtrasSummary = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(typeface, Typeface.BOLD)
-            maxLines = 1
+            maxLines = 2
+            setLineSpacing(0f, 1.15f)
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL
             compoundDrawablePadding = dp(6)
@@ -488,14 +475,15 @@ class NativeStampView(
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 val targetDate = resolveDayExtrasTargetDate(currentState)
-                DayExtrasDialogs.showAddChooserDialog(context, targetDate) {
+                val numComments = NumeronCacheStore.getMemoryCachedNumeronComments(context)?.get(targetDate).orEmpty()
+                DayExtrasDialogs.showAddChooserDialog(context, targetDate, numComments) {
                     updateDayExtrasButton()
                 }
             }
         }
         todayCard.addView(
             txtDayExtrasSummary,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(6)
             }
         )
@@ -903,8 +891,6 @@ class NativeStampView(
         txtNextShift.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
         txtVacationCountdown.setTextColor(mutedColor)
         txtVacationCountdown.alpha = 0.85f
-        txtNextOffStreak.setTextColor(mutedColor)
-        txtNextOffStreak.alpha = 0.72f
 
         txtStampCaption.setTextColor(mutedColor)
         btnOptionsToggle.setTextColor(primaryColor)
@@ -1289,13 +1275,15 @@ class NativeStampView(
         val targetDate = resolveDayExtrasTargetDate(currentState)
         val note = DayNotesManager.getNote(context, targetDate)
         val comp = DayNotesManager.getCompensation(context, targetDate)
-        val hasAny = comp != null || note.isNotEmpty()
+        val numComments = NumeronCacheStore.getMemoryCachedNumeronComments(context)?.get(targetDate).orEmpty()
+        val firstNumComment = numComments.firstOrNull().orEmpty()
+        val hasAny = comp != null || note.isNotEmpty() || firstNumComment.isNotEmpty()
         val en = DemoModeHelper.isEnglish(context)
         val headerBtn = UiStyleHelper.headerCellHex(context)
         val ringBgHex = UiStyleHelper.heroStartHex(context)
         val fgHex = when {
             comp != null -> UiStyleHelper.compensationDotHex(context)
-            note.isNotEmpty() -> UiStyleHelper.commentDotHex(context)
+            note.isNotEmpty() || firstNumComment.isNotEmpty() -> UiStyleHelper.commentDotHex(context)
             else -> UiStyleHelper.accentHex(context)
         }
         val fgColor = UiStyleHelper.parseColorCached(fgHex)
@@ -1316,20 +1304,32 @@ class NativeStampView(
                 setStroke(dp(1).coerceAtLeast(1), UiStyleHelper.parseColorCached(ringBgHex))
             }
             dayExtrasDot.visibility = View.VISIBLE
-            val summaryText = when {
-                comp != null && note.isNotEmpty() -> {
-                    val compStr = ShiftAllowanceHelper.formatEuros(comp.amountEuros, en)
-                    "$compStr • ${DemoModeHelper.str(context, R.string.stamp_day_extras_note_short)}"
-                }
-                comp != null -> {
-                    val compStr = ShiftAllowanceHelper.formatEuros(comp.amountEuros, en)
-                    DemoModeHelper.str(context, R.string.day_comp_card_prefix, compStr)
-                }
-                else -> {
-                    val shortNote = if (note.length > 26) note.take(26) + "…" else note
-                    DemoModeHelper.str(context, R.string.day_note_prefix, shortNote)
-                }
+            val summaryParts = ArrayList<String>(3)
+            if (comp != null) {
+                val compStr = ShiftAllowanceHelper.formatEuros(comp.amountEuros, en)
+                summaryParts.add(
+                    if (note.isEmpty() && firstNumComment.isEmpty()) {
+                        DemoModeHelper.str(context, R.string.day_comp_card_prefix, compStr)
+                    } else {
+                        compStr
+                    }
+                )
             }
+            if (note.isNotEmpty()) {
+                val cleanNote = note.replace('\n', ' ').trim()
+                summaryParts.add(
+                    if (summaryParts.isEmpty() && firstNumComment.isEmpty()) {
+                        DemoModeHelper.str(context, R.string.day_note_prefix, cleanNote)
+                    } else {
+                        cleanNote
+                    }
+                )
+            }
+            if (firstNumComment.isNotEmpty()) {
+                val cleanNum = firstNumComment.replace('\n', ' ').trim()
+                summaryParts.add(DemoModeHelper.str(context, R.string.search_prefix_numeron_comment, cleanNum))
+            }
+            val summaryText = summaryParts.joinToString(" • ")
             val dotPx = dp(7)
             val summaryDot = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -1353,17 +1353,8 @@ class NativeStampView(
         if (txt != null) {
             txtVacationCountdown.text = txt
             txtVacationCountdown.visibility = View.VISIBLE
-            txtNextOffStreak.visibility = View.GONE
         } else {
             txtVacationCountdown.visibility = View.GONE
-            val clockedIn = currentState?.nextDirection.equals("OUT", ignoreCase = true)
-            val offTxt = if (clockedIn) null else formatNextOffStreakText(cachedNextOffStreak)
-            if (offTxt != null) {
-                txtNextOffStreak.text = offTxt
-                txtNextOffStreak.visibility = View.VISIBLE
-            } else {
-                txtNextOffStreak.visibility = View.GONE
-            }
         }
     }
 
@@ -1584,7 +1575,6 @@ class NativeStampView(
             cachedWorkShifts = demoShifts
             cachedNextShiftModel = findNextUpcomingShiftModel(demoShifts, allowDiskFallback = false)
             cachedVacationCountdown = findUpcomingVacationCountdown(demoShifts, allowDiskFallback = false)
-            cachedNextOffStreak = findNextOffStreak(demoShifts, allowDiskFallback = false)
             currentBulletins = DemoModeHelper.generateDemoBulletins(context)
             renderBulletinsCard()
             val demoState = buildDemoState()
@@ -1606,9 +1596,7 @@ class NativeStampView(
             txtPeriodBalance.visibility = View.GONE
             txtNextShift.visibility = View.GONE
             cachedVacationCountdown = null
-            cachedNextOffStreak = null
             txtVacationCountdown.visibility = View.GONE
-            txtNextOffStreak.visibility = View.GONE
             txtShiftTimes.visibility = View.VISIBLE
             txtShiftTimes.alpha = 1f
             txtShiftTimes.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context)))
@@ -1655,11 +1643,11 @@ class NativeStampView(
             loadBulletinsAsync(forceNetwork = false, epoch = epoch)
             loadJob = scope.launch {
                 val bal = withContext(Dispatchers.IO) {
+                    NumeronCacheStore.preloadNumeronComments(context)
                     val b = PeriodBalanceManager.computeCurrentPeriodBalance(context)
                     val nm = cachedNextShiftModel ?: findNextUpcomingShiftModel(cachedWorkShifts, allowDiskFallback = true)
                     val vc = cachedVacationCountdown ?: findUpcomingVacationCountdown(cachedWorkShifts, allowDiskFallback = true)
-                    val no = cachedNextOffStreak ?: findNextOffStreak(cachedWorkShifts, allowDiskFallback = true)
-                    arrayOf<Any?>(b, nm, vc, no)
+                    arrayOf<Any?>(b, nm, vc)
                 }
                 if (SessionCookieStore.sessionEpoch != epoch) return@launch
                 cachedPeriodBalance = bal[0] as? PeriodBalanceResult
@@ -1668,9 +1656,6 @@ class NativeStampView(
                 }
                 if (cachedVacationCountdown == null && bal[2] != null) {
                     cachedVacationCountdown = bal[2] as? VacationCountdownModel
-                }
-                if (cachedNextOffStreak == null && bal[3] != null) {
-                    cachedNextOffStreak = bal[3] as? NextOffStreakModel
                 }
                 renderStateIfChanged(existing)
             }
@@ -1682,6 +1667,7 @@ class NativeStampView(
             var cachedAtMs: Long = lastNetworkFetchMs
 
             val diskResult = withContext(Dispatchers.IO) {
+                NumeronCacheStore.preloadNumeronComments(context)
                 val diskState = if (cached == null) NumeronCacheStore.loadCachedStampingState(context) else cached
                 val diskMs = if (cached == null) NumeronCacheStore.getStampingCacheSavedAtMs(context) else cachedAtMs
                 val shifts = if (forceNetwork || cachedWorkShifts == null) {
@@ -1697,8 +1683,7 @@ class NativeStampView(
                     currentBulletins
                 }
                 val vacCd = findUpcomingVacationCountdown(shifts, allowDiskFallback = false)
-                val nextOff = findNextOffStreak(shifts, allowDiskFallback = false)
-                arrayOf<Any?>(diskState, diskMs, nextShift, bal, shifts, cachedBuls, vacCd, nextOff)
+                arrayOf<Any?>(diskState, diskMs, nextShift, bal, shifts, cachedBuls, vacCd)
             }
             if (SessionCookieStore.sessionEpoch != epoch) return@launch
 
@@ -1706,7 +1691,6 @@ class NativeStampView(
             cachedAtMs = (diskResult[1] as? Long) ?: 0L
             cachedNextShiftModel = diskResult[2] as? NextShiftDisplayModel
             cachedVacationCountdown = diskResult[6] as? VacationCountdownModel
-            cachedNextOffStreak = diskResult[7] as? NextOffStreakModel
             cachedPeriodBalance = diskResult[3] as? PeriodBalanceResult
             @Suppress("UNCHECKED_CAST")
             cachedWorkShifts = diskResult[4] as? List<WorkShift>
@@ -1724,8 +1708,15 @@ class NativeStampView(
                 renderStateIfChanged(currentState ?: cached)
             }
 
-            val blocked = withContext(Dispatchers.IO) {
-                BackgroundAuthHelper.isCredentialBlocked(context)
+            val (blocked, sessionLikelyValid) = withContext(Dispatchers.IO) {
+                val isBlk = BackgroundAuthHelper.isCredentialBlocked(context)
+                val valid = if (!isBlk) {
+                    val bUrl = UrlNormalizer.getSavedBaseUrl(context)
+                    NumeronApiClient.isSessionLikelyValid(context, bUrl, isAutoStamping = false)
+                } else {
+                    false
+                }
+                isBlk to valid
             }
             if (SessionCookieStore.sessionEpoch != epoch) return@launch
             if (blocked) {
@@ -1749,9 +1740,14 @@ class NativeStampView(
                 DemoModeHelper.str(context, R.string.ui_5899a79a)
             }
 
+            if (sessionLikelyValid) {
+                loadBulletinsAsync(forceNetwork = forceNetwork, epoch = epoch)
+            }
             val fresh = NumeronApiClient.fetchStampingState(context, forceRefreshSession = false)
             if (SessionCookieStore.sessionEpoch != epoch) return@launch
-            loadBulletinsAsync(forceNetwork = forceNetwork, epoch = epoch)
+            if (!sessionLikelyValid) {
+                loadBulletinsAsync(forceNetwork = forceNetwork, epoch = epoch)
+            }
 
             swipeRefresh.isRefreshing = false
             topLoadingBar.visibility = View.INVISIBLE
@@ -1760,13 +1756,15 @@ class NativeStampView(
                 lastNetworkFetchMs = fetchedAt
                 currentState = fresh
                 selectedReasonCodeId = fresh.defaultReasonCode
-                val (loadedShifts, nextShiftModel) = withContext(Dispatchers.IO) {
-                    val shifts = cachedWorkShifts ?: CalendarSyncHelper.loadCachedShifts(context)
-                    shifts to findNextUpcomingShiftModel(shifts, allowDiskFallback = true)
+                if (cachedWorkShifts == null || cachedNextShiftModel == null) {
+                    val (loadedShifts, nextShiftModel) = withContext(Dispatchers.IO) {
+                        val shifts = cachedWorkShifts ?: CalendarSyncHelper.loadCachedShifts(context)
+                        shifts to findNextUpcomingShiftModel(shifts, allowDiskFallback = true)
+                    }
+                    if (SessionCookieStore.sessionEpoch != epoch) return@launch
+                    cachedWorkShifts = loadedShifts
+                    cachedNextShiftModel = nextShiftModel
                 }
-                if (SessionCookieStore.sessionEpoch != epoch) return@launch
-                cachedWorkShifts = loadedShifts
-                cachedNextShiftModel = nextShiftModel
                 txtStatus.text = UiStyleHelper.formatUpdatedLabel(context, fetchedAt, isCache = false)
                 renderStateIfChanged(fresh)
                 ShiftWidgetProvider.updateAllWidgets(context)
@@ -2402,12 +2400,10 @@ class NativeStampView(
         val shiftTimesText = if (todayDemoShift != null) {
             "${todayDemoShift.start.toLocalTime().format(FMT_TIME)} - ${todayDemoShift.end.toLocalTime().format(FMT_TIME)}"
         } else {
-            "07:00 - 15:00"
+            ""
         }
-        val workplaceText = todayDemoShift?.location?.takeIf { it.isNotBlank() }
-            ?: DemoModeHelper.str(context, R.string.ui_121a8b54)
-        val detailsText = todayDemoShift?.description?.takeIf { it.isNotBlank() }
-            ?: DemoModeHelper.str(context, R.string.ui_386c8914)
+        val workplaceText = todayDemoShift?.location?.takeIf { it.isNotBlank() }.orEmpty()
+        val detailsText = todayDemoShift?.description?.takeIf { it.isNotBlank() }.orEmpty()
 
         return StampingPageState(
             shiftTimes = shiftTimesText,

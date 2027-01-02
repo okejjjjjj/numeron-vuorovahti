@@ -21,11 +21,8 @@ import android.widget.LinearLayout.VERTICAL
 import android.widget.TextView
 import fi.numeron.vuorovahti.NativeShiftsView.WeekAbsenceSpan
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.temporal.WeekFields
 import kotlin.math.abs
 import android.view.View.MeasureSpec
@@ -105,7 +102,7 @@ internal fun NativeShiftsView.updateDockedPeriodDetailFast() {
         addAll(adjacentLoadedMonths)
     }
     val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
-    val preKey = "${ym}|${PeriodBalanceManager.version}|$currentMonthLoaded|${adjacentLoadedMonths.size}|$balanceEnabled"
+    val preKey = buildPrecomputedBalancesKey(ym, currentMonthLoaded, adjacentLoadedMonths.size)
     val pb = if (balanceEnabled) {
         val cached = if (precomputedBalancesKey == preKey) precomputedPeriodBalances[pr.start] else null
         cached ?: PeriodBalanceManager.computePeriodBalance(
@@ -179,6 +176,20 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     val sickBgColor = UiStyleHelper.parseColorCached(UiStyleHelper.sickBadgeBgHex(context))
     val otherAbsBgColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherAbsenceBadgeBgHex(context))
     val otherAbsFgColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherAbsenceBadgeFgHex())
+    val paydayDatesInGrid = ShiftAllowanceHelper.resolvePaydayDatesForRange(
+        context = context,
+        rangeStart = ym.minusMonths(1).atDay(1),
+        rangeEnd = ym.plusMonths(1).atEndOfMonth()
+    )
+    val (paydayBgHex, paydayBdHex, paydayFgHex) = UiStyleHelper.positiveColors(context)
+    val paydayFgColor = UiStyleHelper.parseColorCached(paydayFgHex)
+    val gridDensity = resources.displayMetrics.density.coerceAtLeast(1f)
+    val screenWidthDp = resources.displayMetrics.widthPixels / gridDensity
+    val approxCellInnerDp = if (isTwoPaneLandscape) {
+        (screenWidthDp * 0.48f - 28f) / 7f - 4f
+    } else {
+        (screenWidthDp - 34f) / 7f - 4f
+    }
 
     val monthHasBonusPayoutBanner = ShiftAllowanceHelper.isHolidayBonusPayoutMonth(context, ym)
     if (monthHasBonusPayoutBanner) {
@@ -270,30 +281,31 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         if (currentMonthLoaded) add(ym.toString())
         addAll(adjacentLoadedMonths)
     }
-    val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
-    val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>().apply {
-        val preKey = "${ym}|${PeriodBalanceManager.version}|$currentMonthLoaded|${adjacentLoadedMonths.size}|$balanceEnabled"
+    val isDemo = DemoModeHelper.isDemoEnabled(context)
+    val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !isDemo
+    val periodComparisonCache = HashMap<LocalDate, PeriodBalanceResult?>().apply {
+        val preKey = buildPrecomputedBalancesKey(ym, currentMonthLoaded, adjacentLoadedMonths.size)
         if (precomputedBalancesKey == preKey) {
             putAll(precomputedPeriodBalances)
         }
     }
-    val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
-
-    val systemZone = ZoneId.systemDefault()
-    val openCalendarChanges = CalendarChangeTracker.getLastChanges(context)
-    val movedOrModifiedDates = HashSet<LocalDate>()
-    for (ch in openCalendarChanges) {
-        if (ch.type != ChangeType.MODIFIED) continue
-        val zone = if (ch.isAllDay) ZoneOffset.UTC else systemZone
-        val sDate = Instant.ofEpochMilli(ch.startMs).atZone(zone).toLocalDate()
-        val eDateRaw = Instant.ofEpochMilli(ch.endMs).atZone(zone).toLocalDate()
-        val eDate = if (ch.isAllDay && eDateRaw.isAfter(sDate)) eDateRaw.minusDays(1) else eDateRaw
-        var cur = sDate
-        while (!cur.isAfter(eDate)) {
-            movedOrModifiedDates.add(cur)
-            cur = cur.plusDays(1)
+    fun getPeriodComparison(pStart: LocalDate, pEnd: LocalDate): PeriodBalanceResult? =
+        periodComparisonCache.getOrPut(pStart) {
+            if (isDemo) {
+                DemoModeHelper.computeDemoPeriodBalance(context, pStart, pEnd, combinedMap)
+            } else {
+                PeriodBalanceManager.computePeriodBalance(
+                    context = context,
+                    periodStart = pStart,
+                    periodEnd = pEnd,
+                    combinedDayMap = combinedMap,
+                    availableMonths = availableMonths,
+                    requireBalanceEnabled = false
+                )
+            }
         }
-    }
+    val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
+    val openChangeIndicators = CalendarChangeTracker.getOpenChangeIndicators(context)
 
     // Kuukausikoosteen laskurit
     var shiftCount = 0
@@ -325,19 +337,8 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         val periodAccentHex = if (abs(period.index) % 2L == 0L) accentHex else accentAltHex
         val periodAccentColor = UiStyleHelper.parseColorCached(periodAccentHex)
 
-        val periodBalance = if (balanceEnabled) {
-            periodBalanceCache.getOrPut(periodStart) {
-                PeriodBalanceManager.computePeriodBalance(
-                    context = context,
-                    periodStart = periodStart,
-                    periodEnd = periodEnd,
-                    combinedDayMap = combinedMap,
-                    availableMonths = availableMonths
-                )
-            }
-        } else {
-            null
-        }
+        val periodComparison = getPeriodComparison(periodStart, periodEnd)
+        val periodBalance = if (balanceEnabled) periodComparison else null
 
         // 3 viikon työvuorolistajakson otsikkopalkki
         if (showShiftPeriods && (isPeriodStartRow || weekStart == startMonday)) {
@@ -617,6 +618,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         // Kerää viikon säännölliset (ei-hyvitetyt) poissaolot ja yhdistä peräkkäiset päivät yhtenäisiksi palkeiksi
         val weekDates = Array(7) { off -> weekStart.plusDays(off.toLong()) }
         val weekDayData = Array(7) { off -> combinedMap[weekDates[off]] }
+        val weekDayChanges = Array(7) { off -> periodComparison?.dayDetails?.get(weekDates[off]) }
         val weekDayBalances = Array(7) { off -> periodBalance?.dayDetails?.get(weekDates[off]) }
         fun normAbsenceKeyTitle(raw: String): String = ShiftDomainUtils.stripAnyAbsenceTimePrefix(raw)
             .replace(NativeShiftsView.MULTI_SPACE_REGEX, " ")
@@ -710,17 +712,26 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             }
         }
         val weekNightSpans = mutableListOf<WeekOvernightSpan>()
+        val hasPeriodPlan = periodComparison != null
         val prevSunDate = weekDates[0].minusDays(1)
         val prevSunData = combinedMap[prevSunDate]
-        val prevSunBalance = periodBalance?.dayDetails?.get(prevSunDate)
+        val prevSunPeriod = resolvePeriodRange(prevSunDate, anchorMonday)
+        val prevSunComparison = if (prevSunPeriod.start == periodStart) {
+            periodComparison
+        } else {
+            getPeriodComparison(prevSunPeriod.start, prevSunPeriod.end)
+        }
+        val prevSunHasPlan = prevSunComparison != null
+        val prevSunChange = prevSunComparison?.dayDetails?.get(prevSunDate)
         ShiftDomainUtils.bundleConsecutiveDisplayShifts(prevSunData?.shifts.orEmpty()).forEach { bundledPrev ->
             val prevSh = bundledPrev.primary
             if (ShiftDomainUtils.isOvernightShift(prevSh)) {
                 val bgRgb = pickShiftRgb(prevSh, morningRgb, eveningRgb, nightRgb)
                 val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
-                val isAddedFromPlan = prevSunBalance?.changeKind == DayShiftChangeKind.ADDED
-                val isModifiedShift = prevSunBalance?.changeKind == DayShiftChangeKind.CHANGED ||
-                    prevSunDate in movedOrModifiedDates
+                val isAddedFromPlan = prevSunChange?.changeKind == DayShiftChangeKind.ADDED ||
+                    (!prevSunHasPlan && prevSunDate in openChangeIndicators.addedDates)
+                val isModifiedShift = prevSunChange?.changeKind == DayShiftChangeKind.CHANGED ||
+                    (!prevSunHasPlan && prevSunDate in openChangeIndicators.modifiedDates)
                 val monInMonth = (weekDates[0].monthValue == ym.monthValue && weekDates[0].year == ym.year)
                 val monAlpha = when {
                     !monInMonth -> 0.42f
@@ -747,16 +758,17 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         for (off in 0..6) {
             val d = weekDates[off]
             val dd = weekDayData[off]
-            val db = weekDayBalances[off]
+            val dc = weekDayChanges[off]
             val curInMonth = (d.monthValue == ym.monthValue && d.year == ym.year)
             ShiftDomainUtils.bundleConsecutiveDisplayShifts(dd?.shifts.orEmpty()).forEach { bundledSh ->
                 val sh = bundledSh.primary
                 if (ShiftDomainUtils.isOvernightShift(sh)) {
                     val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
                     val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
-                    val isAddedFromPlan = db?.changeKind == DayShiftChangeKind.ADDED
-                    val isModifiedShift = db?.changeKind == DayShiftChangeKind.CHANGED ||
-                        d in movedOrModifiedDates
+                    val isAddedFromPlan = dc?.changeKind == DayShiftChangeKind.ADDED ||
+                        (!hasPeriodPlan && d in openChangeIndicators.addedDates)
+                    val isModifiedShift = dc?.changeKind == DayShiftChangeKind.CHANGED ||
+                        (!hasPeriodPlan && d in openChangeIndicators.modifiedDates)
                     if (off < 6) {
                         val nextD = weekDates[off + 1]
                         val nextInMonth = (nextD.monthValue == ym.monthValue && nextD.year == ym.year)
@@ -845,6 +857,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             val isWeekend = (offset == 5 || offset == 6)
             val holidayName = if (showHolidays) FinnishHolidays.getHolidayName(context, date) else null
             val dayData = weekDayData[offset]
+            val dayChange = weekDayChanges[offset]
             val dayBalance = weekDayBalances[offset]
             val shortRestMins = if (showShortRest) computeShortRestMinutes(date, combinedMap) else null
 
@@ -909,6 +922,11 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 setPadding(dp(2), cellTopPad, dp(2), dp(3))
                 minimumHeight = dp(if (isTwoPaneLandscape) 52 else 72)
                 setOnClickListener { clickAction() }
+                setOnLongClickListener { v ->
+                    UiStyleHelper.performTickHaptic(v)
+                    showDayQuickActionsDialog(date)
+                    true
+                }
             }
             dayCells[offset] = cell
 
@@ -947,6 +965,8 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     if (isCurrentMonth && isPast) alpha = 0.68f
                 }
             }
+            val numReserveDp = if (isToday) 22f else if (date.dayOfMonth >= 10) 18f else 13f
+            numWrap.minimumWidth = dp(if (isToday) 21 else if (date.dayOfMonth >= 10) 17 else 12)
             if (isToday) {
                 numWrap.addView(numTv, FrameLayout.LayoutParams(dp(21), dp(21), Gravity.START or Gravity.CENTER_VERTICAL))
             } else {
@@ -961,17 +981,60 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             } else {
                 null
             }
-            if (dayMedal != null) {
+            val rareDay = if (!isToday) CareerEasterEggHelper.detectRareDay(context, date) else null
+
+            // Prioriteetti tilan loppuessa: 1) lyhyt lepoväli, 2) tilipäivä, 3) pyhämitali, 4) harvinainen päivä
+            var remBadgeDp = (approxCellInnerDp - numReserveDp).coerceAtLeast(0f)
+            var badgesPlanned = 0
+            val showWarnBadge = shortRestMins != null
+            if (showWarnBadge) {
+                remBadgeDp -= 13f
+                badgesPlanned++
+            }
+            val showPaydayBadge = date in paydayDatesInGrid
+            val tightPrimaryPair = showWarnBadge && showPaydayBadge && remBadgeDp < 15f
+            if (showPaydayBadge) {
+                remBadgeDp -= if (tightPrimaryPair) 13f else 15f
+                badgesPlanned++
+            }
+            val showMedalBadge = dayMedal != null && badgesPlanned < 2 && remBadgeDp >= 15f
+            if (showMedalBadge) {
+                remBadgeDp -= 15f
+                badgesPlanned++
+            }
+            val showRareBadge = rareDay != null && badgesPlanned < 2 && remBadgeDp >= 14f
+            val badgeGapPx = dp(if (tightPrimaryPair) 1 else 2)
+
+            if (showPaydayBadge) {
+                val paydaySizePx = dp(if (tightPrimaryPair) 12 else 13)
+                val paydayBadge = TextView(context).apply {
+                    text = "€"
+                    setTextColor(paydayFgColor)
+                    UiStyleHelper.applyCappedTextSize(this, if (tightPrimaryPair) 8.5f else 9f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    background = UiStyleHelper.hairlineBg(context, paydayBgHex, 99f, paydayBdHex)
+                    alpha = if (isCurrentMonth) contentAlpha else (contentAlpha * 0.72f)
+                }
                 topRow.addView(
-                    HolidayMedalHelper.createGridMedalBadge(context, dayMedal, contentAlpha),
-                    LayoutParams(dp(13), dp(13)).apply {
-                        marginEnd = dp(2)
+                    paydayBadge,
+                    LayoutParams(paydaySizePx, paydaySizePx).apply {
+                        marginEnd = badgeGapPx
                     }
                 )
             }
 
-            val rareDay = CareerEasterEggHelper.detectRareDay(date, en)
-            if (rareDay != null && !isToday) {
+            if (showMedalBadge && dayMedal != null) {
+                topRow.addView(
+                    HolidayMedalHelper.createGridMedalBadge(context, dayMedal, contentAlpha),
+                    LayoutParams(dp(13), dp(13)).apply {
+                        marginEnd = badgeGapPx
+                    }
+                )
+            }
+
+            if (showRareBadge && rareDay != null) {
                 val rareTv = TextView(context).apply {
                     text = rareDay.glyph
                     setTextColor(accentColor)
@@ -984,12 +1047,12 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 topRow.addView(
                     rareTv,
                     LayoutParams(dp(12), dp(12)).apply {
-                        marginEnd = dp(2)
+                        marginEnd = badgeGapPx
                     }
                 )
             }
 
-            if (shortRestMins != null) {
+            if (showWarnBadge) {
                 val warnIv = ImageView(context).apply {
                     setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_warning, warningIconHex))
                     scaleType = ImageView.ScaleType.FIT_CENTER
@@ -998,7 +1061,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 topRow.addView(
                     warnIv,
                     LayoutParams(dp(11), dp(11)).apply {
-                        marginEnd = dp(2)
+                        marginEnd = badgeGapPx
                     }
                 )
             }
@@ -1052,9 +1115,10 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     val shift = bundled.primary
                     val bgRgb = pickShiftRgb(shift, morningRgb, eveningRgb, nightRgb)
                     val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
-                    val isAddedFromPlan = dayBalance?.changeKind == DayShiftChangeKind.ADDED
-                    val isModifiedShift = dayBalance?.changeKind == DayShiftChangeKind.CHANGED ||
-                        date in movedOrModifiedDates
+                    val isAddedFromPlan = dayChange?.changeKind == DayShiftChangeKind.ADDED ||
+                        (!hasPeriodPlan && date in openChangeIndicators.addedDates)
+                    val isModifiedShift = dayChange?.changeKind == DayShiftChangeKind.CHANGED ||
+                        (!hasPeriodPlan && date in openChangeIndicators.modifiedDates)
                     val label = "${shift.startText}\n${shift.endText}"
                     val baseBadgeBg = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 6f)
                     val badge = TextView(context).apply {
@@ -1115,7 +1179,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                             otherAbsFgColor
                         )
                     }
-                    val subLabel = ShiftDomainUtils.compactAbsenceCellLabel(absItem.title, hasTimeRange = true, en = en)
+                    val subLabel = ShiftDomainUtils.compactAbsenceCellLabel(context, absItem.title, hasTimeRange = true)
                     val timedAbsBox = LinearLayout(context).apply {
                         orientation = VERTICAL
                         gravity = Gravity.CENTER
@@ -1161,13 +1225,19 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             }
 
             // 1b. ALKUPERÄISESTÄ LISTASTA POISTUNUT / SIIRTYNYT VUORO (haalea yliviivattu alkuperäinen aika)
+            val removedTimes = when {
+                dayChange?.changeKind == DayShiftChangeKind.REMOVED && dayChange.plannedStartText.isNotEmpty() ->
+                    dayChange.plannedStartText to dayChange.plannedEndText
+                !hasPeriodPlan -> openChangeIndicators.removedByDate[date]
+                else -> null
+            }
             if (dayData?.shifts.isNullOrEmpty() &&
                 dayData?.absences.isNullOrEmpty() &&
-                dayBalance?.changeKind == DayShiftChangeKind.REMOVED &&
-                dayBalance.plannedStartText.isNotEmpty()
+                removedTimes != null &&
+                removedTimes.first.isNotEmpty()
             ) {
                 val removedBadge = TextView(context).apply {
-                    text = "${dayBalance.plannedStartText}\n${dayBalance.plannedEndText}"
+                    text = "${removedTimes.first}\n${removedTimes.second}"
                     setTextColor(textMutedColor)
                     UiStyleHelper.applyCappedTextSize(this, 9.5f)
                     setTypeface(typeface, Typeface.NORMAL)
@@ -1300,7 +1370,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                         ShiftDomainUtils.isSickStyledAbsence(absItem.kind, absItem.title) -> sickBgColor to Color.WHITE
                         else -> otherAbsBgColor to otherAbsFgColor
                     }
-                    val compactTitle = ShiftDomainUtils.compactAbsenceCellLabel(absItem.title, hasTimeRange = false, isSpan = false, en = en)
+                    val compactTitle = ShiftDomainUtils.compactAbsenceCellLabel(context, absItem.title, hasTimeRange = false, isSpan = false)
                     val r = dp(5).toFloat()
                     val rL = if (connectedLeft) 0f else r
                     val rR = if (connectedRight) 0f else r
@@ -1453,7 +1523,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 val rR = if (span.continuesRight) 0f else r
                 var lastTapX = -1f
                 val spanTv = TextView(context).apply {
-                    text = ShiftDomainUtils.compactAbsenceCellLabel(span.title, hasTimeRange = false, isSpan = true, en = en)
+                    text = ShiftDomainUtils.compactAbsenceCellLabel(context, span.title, hasTimeRange = false, isSpan = true)
                     setTextColor(fgColor)
                     UiStyleHelper.applyCappedTextSize(this, 9.5f)
                     setTypeface(typeface, Typeface.BOLD)
@@ -1481,6 +1551,14 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                         val frac = if (v.width > 0 && lastTapX >= 0f) (lastTapX / v.width.toFloat()).coerceIn(0f, 0.9999f) else 0f
                         val tappedOffset = (span.startOffset + (frac * spanDays).toInt()).coerceIn(span.startOffset, span.endOffset)
                         dayClickActions[tappedOffset]?.invoke()
+                    }
+                    setOnLongClickListener { v ->
+                        val spanDays = (span.endOffset - span.startOffset + 1).coerceAtLeast(1)
+                        val frac = if (v.width > 0 && lastTapX >= 0f) (lastTapX / v.width.toFloat()).coerceIn(0f, 0.9999f) else 0f
+                        val tappedOffset = (span.startOffset + (frac * spanDays).toInt()).coerceIn(span.startOffset, span.endOffset)
+                        UiStyleHelper.performTickHaptic(v)
+                        showDayQuickActionsDialog(weekDates[tappedOffset])
+                        true
                     }
                 }
                 weekFrame.addView(
@@ -1543,6 +1621,19 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                         val tappedOffset = (nSpan.startOffset + (frac * spanDays).toInt())
                             .coerceIn(nSpan.startOffset, nSpan.endOffset)
                         dayClickActions[tappedOffset]?.invoke()
+                    }
+                    setOnLongClickListener { v ->
+                        val spanDays = (nSpan.endOffset - nSpan.startOffset + 1).coerceAtLeast(1)
+                        val frac = if (v.width > 0 && lastNightTapX >= 0f) {
+                            (lastNightTapX / v.width.toFloat()).coerceIn(0f, 0.9999f)
+                        } else {
+                            0f
+                        }
+                        val tappedOffset = (nSpan.startOffset + (frac * spanDays).toInt())
+                            .coerceIn(nSpan.startOffset, nSpan.endOffset)
+                        UiStyleHelper.performTickHaptic(v)
+                        showDayQuickActionsDialog(weekDates[tappedOffset])
+                        true
                     }
                 }
                 weekFrame.addView(
@@ -1636,15 +1727,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 val pr = resolvePeriodRange(refDate, anchorMonday)
                 val ps = computePeriodStats(pr.start, pr.end, combinedMap)
                 val pb = if (balanceEnabled) {
-                    periodBalanceCache.getOrPut(pr.start) {
-                        PeriodBalanceManager.computePeriodBalance(
-                            context = context,
-                            periodStart = pr.start,
-                            periodEnd = pr.end,
-                            combinedDayMap = combinedMap,
-                            availableMonths = availableMonths
-                        )
-                    }
+                    getPeriodComparison(pr.start, pr.end)
                 } else {
                     null
                 }
@@ -1667,7 +1750,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     lastMonthCanShowVacEstimate = canShowMonthVacEstimate
 
     if (shiftCount > 0) {
-        lastMonthAllowance = ShiftAllowanceHelper.computeRangeAllowances(firstOfMonth, lastOfMonth, combinedMap)
+        lastMonthAllowance = ShiftAllowanceHelper.computeRangeAllowances(context, firstOfMonth, lastOfMonth, combinedMap)
         lastMonthRequestCount = 0
         val hoursStr = ScheduleShareHelper.formatHours(totalMinutes, en)
         val breakdown = formatShiftBreakdown(morningCount, eveningCount, nightCount)

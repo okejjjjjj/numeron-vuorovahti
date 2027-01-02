@@ -243,8 +243,10 @@ object HolidayMedalHelper {
 
     private fun computeYearSummary(context: Context, year: Int): YearMedalSummary {
         val isDemo = DemoModeHelper.isDemoEnabled(context)
+        val today = LocalDate.now()
         val ver = cacheVersion.get()
-        val cacheKey = "$year|$isDemo|$ver"
+        val dayScopeKey = if (year >= today.year) "|$today" else ""
+        val cacheKey = "$year|$isDemo|$ver$dayScopeKey"
         yearCache[cacheKey]?.let { return it }
 
         val demoShifts = lazy { if (isDemo) DemoModeHelper.generateDemoWorkShifts(context) else emptyList() }
@@ -262,7 +264,7 @@ object HolidayMedalHelper {
             }
         }
 
-        val summary = evaluateHolidayYearSummary(year) { y, m -> getCachedMonth(y, m) }
+        val summary = evaluateHolidayYearSummary(year = year, maxDate = today) { y, m -> getCachedMonth(y, m) }
         if (yearCache.size >= MAX_YEAR_CACHE_SIZE) {
             yearCache.clear()
         }
@@ -277,19 +279,42 @@ object HolidayMedalHelper {
     internal fun evaluateHolidayYearSummary(
         year: Int,
         zone: ZoneId = ZoneId.of("Europe/Helsinki"),
+        maxDate: LocalDate? = null,
         monthProvider: (Int, Int) -> MonthDisplayData?
     ): YearMedalSummary {
-        fun getCachedMonth(y: Int, m: Int): MonthDisplayData? = monthProvider(y, m)
+        if (maxDate != null && year > maxDate.year) {
+            return YearMedalSummary(year = year, medals = emptyList(), dateMedals = emptyMap())
+        }
+        val effectiveMonthProvider: (Int, Int) -> MonthDisplayData? = if (maxDate == null) {
+            monthProvider
+        } else {
+            { y, m ->
+                when {
+                    y > maxDate.year || (y == maxDate.year && m > maxDate.monthValue) -> null
+                    y == maxDate.year && m == maxDate.monthValue -> {
+                        val raw = monthProvider(y, m)
+                        if (raw == null) {
+                            null
+                        } else {
+                            val filtered = raw.days.filterKeys { !it.isAfter(maxDate) }
+                            if (filtered.isEmpty()) null else raw.copy(days = filtered)
+                        }
+                    }
+                    else -> monthProvider(y, m)
+                }
+            }
+        }
+        fun getCachedMonth(y: Int, m: Int): MonthDisplayData? = effectiveMonthProvider(y, m)
 
         val earnedMedals = ArrayList<HolidayMedal>(9)
         val dateMedals = HashMap<LocalDate, HolidayMedal>()
 
         fun computeStreak(kind: HolidayKind): Int {
-            val workedThisYear = checkWorkedHoliday(year, kind, monthProvider)
+            val workedThisYear = checkWorkedHoliday(year, kind, effectiveMonthProvider)
             if (workedThisYear != true) return 0
             var streak = 1
             for (back in 1 until MAX_STREAK_LOOKBACK_YEARS) {
-                val prevWorked = checkWorkedHoliday(year - back, kind, monthProvider)
+                val prevWorked = checkWorkedHoliday(year - back, kind, effectiveMonthProvider)
                 if (prevWorked == true) {
                     streak++
                 } else {
@@ -305,7 +330,7 @@ object HolidayMedalHelper {
         val easterStreak = computeStreak(HolidayKind.EASTER)
         val mayDayStreak = computeStreak(HolidayKind.MAY_DAY)
         val indepStreak = computeStreak(HolidayKind.INDEPENDENCE)
-        val leapWorked = checkWorkedHoliday(year, HolidayKind.LEAP_DAY, monthProvider) == true
+        val leapWorked = checkWorkedHoliday(year, HolidayKind.LEAP_DAY, effectiveMonthProvider) == true
 
         var grandSlamMedal: HolidayMedal? = null
         var doubleMedal: HolidayMedal? = null
@@ -438,10 +463,10 @@ object HolidayMedalHelper {
             ShiftDomainUtils.isOvernightShift(it) || it.endMinutes >= 18 * 60
         } == true
         if (dec31HasEve) {
-            val nextYearNyStreak = if (checkWorkedHoliday(year + 1, HolidayKind.NEW_YEAR, monthProvider) == true) {
+            val nextYearNyStreak = if (checkWorkedHoliday(year + 1, HolidayKind.NEW_YEAR, effectiveMonthProvider) == true) {
                 var s = 1
                 for (back in 1 until MAX_STREAK_LOOKBACK_YEARS) {
-                    if (checkWorkedHoliday(year + 1 - back, HolidayKind.NEW_YEAR, monthProvider) == true) {
+                    if (checkWorkedHoliday(year + 1 - back, HolidayKind.NEW_YEAR, effectiveMonthProvider) == true) {
                         s++
                     } else {
                         break
@@ -462,9 +487,9 @@ object HolidayMedalHelper {
             } else if (nextYearNyStreak == 1) {
                 val nextY = year + 1
                 val nextYearGrandSlam =
-                    checkWorkedHoliday(nextY, HolidayKind.CHRISTMAS, monthProvider) == true &&
-                        checkWorkedHoliday(nextY, HolidayKind.MIDSUMMER, monthProvider) == true &&
-                        checkWorkedHoliday(nextY, HolidayKind.EASTER, monthProvider) == true
+                    checkWorkedHoliday(nextY, HolidayKind.CHRISTMAS, effectiveMonthProvider) == true &&
+                        checkWorkedHoliday(nextY, HolidayKind.MIDSUMMER, effectiveMonthProvider) == true &&
+                        checkWorkedHoliday(nextY, HolidayKind.EASTER, effectiveMonthProvider) == true
                 if (nextYearGrandSlam) {
                     dateMedals[dec31] = HolidayMedal(
                         kind = HolidayKind.GRAND_SLAM,
@@ -559,11 +584,11 @@ object HolidayMedalHelper {
         var sat = LocalDate.of(year, 1, 1).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
         var curWkndStreak = 0
         var bestWkndStreak = 0
-        while (sat.year == year) {
+        while (sat.year == year && (maxDate == null || !sat.isAfter(maxDate))) {
             val sun = sat.plusDays(1)
             val fri = sat.minusDays(1)
             val satMd = getCachedMonth(sat.year, sat.monthValue)?.takeIf { it.days.isNotEmpty() }
-            val sunMd = getCachedMonth(sun.year, sun.monthValue)?.takeIf { it.days.isNotEmpty() }
+            val sunMd = if (sun.year == year) getCachedMonth(sun.year, sun.monthValue)?.takeIf { it.days.isNotEmpty() } else null
             if (satMd == null && sunMd == null) {
                 curWkndStreak = 0
             } else {
@@ -899,7 +924,7 @@ object HolidayMedalHelper {
             background = UiStyleHelper.cardCornerAccentBg(
                 context = context,
                 fillHex = altBg,
-                radiusDp = 12f,
+                radiusDp = 14f,
                 accentHex = topMetalHex,
                 strong = false
             )
@@ -999,7 +1024,7 @@ object HolidayMedalHelper {
 
         parent.addView(
             card,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) }
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) }
         )
         if (animateEnabled) {
             card.alpha = 0f

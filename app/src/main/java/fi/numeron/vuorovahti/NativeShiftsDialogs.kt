@@ -45,30 +45,192 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
 ) {
     var navigatingToChild = false
     var returnedToParent = false
+    var dialogDismissed = false
     var otherReqFetchJob: Job? = null
+    var periodNavJob: Job? = null
     var dialogRef: android.app.Dialog? = null
 
-    val root = buildPeriodSummaryContent(
-        periodStart = periodStart,
-        periodEnd = periodEnd,
-        stats = stats,
-        periodBalance = periodBalance,
-        combinedMap = combinedMap,
-        isDocked = false,
-        onCloseOrNavigate = { dialogRef?.dismiss() },
-        isStillActive = { dialogRef?.isShowing == true },
-        onJobCreated = { otherReqFetchJob = it },
-        onRefreshParent = { renderCalendarGridIfChanged(forceRender = true) },
-        onBeforeChildNavigation = {
-            navigatingToChild = true
-            dialogRef?.dismiss()
-        },
-        onReturnAfterChild = {
-            showPeriodSummaryDialog(periodStart, periodEnd, stats, periodBalance, combinedMap, onDismissReturn)
-        }
-    )
+    var activeStart = periodStart
+    var activeEnd = periodEnd
+    var activeStats = stats
+    var activeBalance = periodBalance
+    val workingMap = LinkedHashMap<LocalDate, CalendarDisplayDay>(combinedMap)
+    val loadedMonthKeys = HashSet<String>().apply {
+        if (currentMonthLoaded) add(displayedMonth.toString())
+        addAll(adjacentLoadedMonths)
+    }
 
-    val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+    val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+    val animEnabled = UiStyleHelper.areAnimationsEnabled(context)
+
+    val outerRoot = LinearLayout(context).apply {
+        orientation = VERTICAL
+    }
+    val navRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(20), dp(4), dp(20), dp(4))
+    }
+    val navTitleTv = TextView(context).apply {
+        setTextColor(accentColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        setTypeface(typeface, Typeface.BOLD)
+        isAllCaps = true
+        letterSpacing = 0.05f
+        gravity = Gravity.CENTER
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        UiStyleHelper.applyTabularNums(this)
+    }
+    val contentHost = LinearLayout(context).apply {
+        orientation = VERTICAL
+    }
+
+    lateinit var navigatePeriod: (Int) -> Unit
+
+    val btnPrevPeriod = UiStyleHelper.createSheetNavArrowButton(context, "◀") {
+        UiStyleHelper.performTickHaptic(it)
+        navigatePeriod(-1)
+    }
+    val btnNextPeriod = UiStyleHelper.createSheetNavArrowButton(context, "▶") {
+        UiStyleHelper.performTickHaptic(it)
+        navigatePeriod(1)
+    }
+    navRow.addView(btnPrevPeriod, LayoutParams(dp(38), dp(32)))
+    navRow.addView(navTitleTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+        marginStart = dp(8)
+        marginEnd = dp(8)
+    })
+    navRow.addView(btnNextPeriod, LayoutParams(dp(38), dp(32)))
+    outerRoot.addView(navRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+    val maxScrollH = (context.resources.displayMetrics.heightPixels * 0.72f)
+        .toInt()
+        .coerceAtLeast(dp(280))
+    val periodScroll = UiStyleHelper.createMaxHeightScrollView(context, maxScrollH, contentHost)
+    val swipeHost = UiStyleHelper.HorizontalSwipeFrameLayout(context) { dir ->
+        navigatePeriod(dir)
+        true
+    }
+    swipeHost.addView(
+        UiStyleHelper.wrapScrollWithTopEdgeFade(context, periodScroll),
+        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+    )
+    outerRoot.addView(swipeHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+    fun renderActivePeriod(slideDir: Int) {
+        otherReqFetchJob?.cancel()
+        otherReqFetchJob = null
+        val pNum = resolvePeriodNumbering(activeStart, ShiftDomainUtils.resolvePeriodAnchorMonday(context))
+        val fullRange = "${activeStart.format(FMT_DATE_SINGLE)} – ${activeEnd.format(FMT_DATE_SINGLE)}"
+        navTitleTv.text = DemoModeHelper.str(context, R.string.list_period_header, pNum.number, pNum.year, fullRange)
+
+        val built = buildPeriodSummaryContent(
+            periodStart = activeStart,
+            periodEnd = activeEnd,
+            stats = activeStats,
+            periodBalance = activeBalance,
+            combinedMap = workingMap,
+            isDocked = false,
+            loadedMonthsOverride = loadedMonthKeys,
+            onCloseOrNavigate = { dialogRef?.dismiss() },
+            isStillActive = { !dialogDismissed && dialogRef?.isShowing == true },
+            onJobCreated = { otherReqFetchJob = it },
+            onRefreshParent = { renderCalendarGridIfChanged(forceRender = true) },
+            onBeforeChildNavigation = {
+                navigatingToChild = true
+                dialogRef?.dismiss()
+            },
+            onReturnAfterChild = {
+                showPeriodSummaryDialog(activeStart, activeEnd, activeStats, activeBalance, workingMap, onDismissReturn)
+            }
+        )
+        if (built.childCount > 0 && built.getChildAt(0) is TextView) {
+            built.getChildAt(0).visibility = View.GONE
+        }
+        contentHost.removeAllViews()
+        contentHost.addView(built, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        periodScroll.scrollTo(0, 0)
+        if (slideDir != 0 && animEnabled) {
+            contentHost.animate().cancel()
+            contentHost.translationX = dp(24 * slideDir).toFloat()
+            contentHost.alpha = 0.72f
+            contentHost.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(150L)
+                .start()
+        }
+    }
+
+    navigatePeriod = { dir ->
+        periodNavJob?.cancel()
+        activeStart = activeStart.plusDays(dir * 21L)
+        activeEnd = activeStart.plusDays(20L)
+        val reqStart = activeStart
+        val reqEnd = activeEnd
+        val appCtx = context.applicationContext
+        val balanceEnabled = PeriodBalanceManager.isEnabled(appCtx) && !DemoModeHelper.isDemoEnabled(appCtx)
+
+        val startYm = YearMonth.from(reqStart)
+        val endYm = YearMonth.from(reqEnd)
+        val neededMonths = if (startYm == endYm) listOf(startYm) else listOf(startYm, endYm)
+        val missingMonths = neededMonths.filter { it.toString() !in loadedMonthKeys }
+        if (missingMonths.isEmpty()) {
+            activeStats = computePeriodStats(reqStart, reqEnd, workingMap)
+            activeBalance = if (balanceEnabled) {
+                PeriodBalanceManager.computePeriodBalance(
+                    context = appCtx,
+                    periodStart = reqStart,
+                    periodEnd = reqEnd,
+                    combinedDayMap = workingMap,
+                    availableMonths = loadedMonthKeys
+                )
+            } else {
+                null
+            }
+            renderActivePeriod(dir)
+        } else {
+            periodNavJob = scope.launch {
+                val loadedPairs = withContext(Dispatchers.IO) {
+                    val isDemo = DemoModeHelper.isDemoEnabled(appCtx)
+                    val demoShifts = lazy { DemoModeHelper.generateDemoWorkShifts(appCtx) }
+                    val fallbackShifts = lazy { CalendarSyncHelper.loadCachedShifts(appCtx).orEmpty() }
+                    missingMonths.map { ym ->
+                        ym to YearDataLoader.loadMonthDetailed(appCtx, ym.year, ym.monthValue, isDemo, demoShifts, fallbackShifts)
+                    }
+                }
+                if (dialogRef?.isShowing != true || activeStart != reqStart) return@launch
+                for ((ym, res) in loadedPairs) {
+                    res.data?.days?.let { workingMap.putAll(it) }
+                    if (res.hasPrimarySource || (res.data != null && res.data.days.isNotEmpty())) {
+                        loadedMonthKeys.add(ym.toString())
+                    }
+                }
+                activeStats = computePeriodStats(reqStart, reqEnd, workingMap)
+                activeBalance = if (balanceEnabled) {
+                    PeriodBalanceManager.computePeriodBalance(
+                        context = appCtx,
+                        periodStart = reqStart,
+                        periodEnd = reqEnd,
+                        combinedDayMap = workingMap,
+                        availableMonths = loadedMonthKeys
+                    )
+                } else {
+                    null
+                }
+                renderActivePeriod(dir)
+            }
+        }
+    }
+
+    val dialog = UiStyleHelper.createBottomSheetDialog(
+        context = context,
+        contentView = outerRoot,
+        wrapInScrollView = false,
+        dragHeaderExtraPx = dp(48),
+        canChildScrollUp = { periodScroll.scrollY > 0 || periodScroll.canScrollVertically(-1) }
+    )
     dialogRef = dialog
 
     fun returnOnce() {
@@ -78,23 +240,161 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         }
     }
     dialog.setOnDismissListener {
+        dialogDismissed = true
         otherReqFetchJob?.cancel()
         otherReqFetchJob = null
+        periodNavJob?.cancel()
+        periodNavJob = null
         if (!navigatingToChild) {
             returnOnce()
         }
     }
 
-    root.addView(
+    outerRoot.addView(
         createDialogCloseButton {
             navigatingToChild = false
             dialog.dismiss()
         },
         LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
             topMargin = dp(6)
+            marginStart = dp(20)
+            marginEnd = dp(20)
+            bottomMargin = dp(6)
         }
     )
     dialog.show()
+    renderActivePeriod(slideDir = 0)
+}
+
+internal fun NativeShiftsView.showDayQuickActionsDialog(date: LocalDate) {
+    val en = DemoModeHelper.isEnglish(context)
+    val existingNote = DayNotesManager.getNote(context, date)
+    val existingComp = DayNotesManager.getCompensation(context, date)
+    val blockReason = getNewRequestBlockReason(date)
+    val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+    val altBg = UiStyleHelper.cardAltHex(context)
+    val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+    val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+    val weekdaysShort = ShiftDomainUtils.getWeekdaysShort(context)
+    val dow = weekdaysShort[date.dayOfWeek.value - 1]
+
+    val qRoot = LinearLayout(context).apply {
+        orientation = VERTICAL
+        setPadding(dp(20), dp(6), dp(20), dp(10))
+    }
+    qRoot.addView(
+        TextView(context).apply {
+            text = "$dow ${date.format(FMT_DATE_SINGLE)} • ${DemoModeHelper.str(context, R.string.day_quick_actions_title)}"
+            setTextColor(accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            isAllCaps = true
+            letterSpacing = 0.06f
+            setPadding(0, 0, 0, dp(10))
+            UiStyleHelper.applyTabularNums(this)
+        }
+    )
+
+    val qDialog = UiStyleHelper.createBottomSheetDialog(context, qRoot)
+
+    fun addQuickRow(title: String, sub: String, dotHex: String, enabled: Boolean = true, onPick: () -> Unit) {
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            alpha = if (enabled) 1f else 0.55f
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                qDialog.dismiss()
+                onPick()
+            }
+        }
+        row.addView(
+            View(context).apply { background = UiStyleHelper.ovalBg(dotHex) },
+            LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(12) }
+        )
+        val col = LinearLayout(context).apply { orientation = VERTICAL }
+        col.addView(
+            TextView(context).apply {
+                text = title
+                setTextColor(primaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTypeface(typeface, Typeface.BOLD)
+            }
+        )
+        col.addView(
+            TextView(context).apply {
+                text = sub
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(2), 0, 0)
+            }
+        )
+        row.addView(col, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        qRoot.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+    }
+
+    addQuickRow(
+        title = DemoModeHelper.str(
+            context,
+            if (existingNote.isNotEmpty()) R.string.day_add_opt_note_edit else R.string.day_add_opt_note
+        ),
+        sub = if (existingNote.isNotEmpty()) existingNote else DemoModeHelper.str(context, R.string.day_add_opt_note_sub),
+        dotHex = UiStyleHelper.commentDotHex(context)
+    ) {
+        DayExtrasDialogs.showNoteEditorDialog(context, date) {
+            renderCalendarGridIfChanged(forceRender = true)
+        }
+    }
+
+    addQuickRow(
+        title = DemoModeHelper.str(
+            context,
+            if (existingComp != null) R.string.day_add_opt_comp_edit else R.string.day_add_opt_comp
+        ),
+        sub = if (existingComp != null) {
+            val amtStr = ShiftAllowanceHelper.formatEuros(existingComp.amountEuros, en)
+            if (existingComp.label.isNotBlank()) "$amtStr • ${existingComp.label}" else amtStr
+        } else {
+            DemoModeHelper.str(context, R.string.day_add_opt_comp_sub)
+        },
+        dotHex = UiStyleHelper.compensationDotHex(context)
+    ) {
+        DayExtrasDialogs.showCompensationEditorDialog(context, date) {
+            renderCalendarGridIfChanged(forceRender = true)
+        }
+    }
+
+    addQuickRow(
+        title = DemoModeHelper.str(context, R.string.day_quick_opt_request),
+        sub = blockReason ?: DemoModeHelper.str(context, R.string.day_quick_opt_request_sub),
+        dotHex = UiStyleHelper.requestColors(context).third,
+        enabled = blockReason == null
+    ) {
+        if (blockReason != null) {
+            Toast.makeText(context, blockReason, Toast.LENGTH_SHORT).show()
+        } else {
+            val reqView = MainActivity.findIn(context)?.ensureNativeRequestsViewForRequest()
+            if (reqView != null) {
+                reqView.openRequestFormSheet(
+                    requestId = null,
+                    preselectedDate = date,
+                    preselectedTypeId = null
+                )
+            } else {
+                openTargetFromRequest(date) {}
+            }
+        }
+    }
+
+    qRoot.addView(
+        UiStyleHelper.createSheetCloseButton(context, qDialog),
+        LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(2) }
+    )
+    qDialog.show()
 }
 
 internal fun NativeShiftsView.buildPeriodSummaryContent(
@@ -104,6 +404,7 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
     periodBalance: PeriodBalanceResult?,
     combinedMap: Map<LocalDate, CalendarDisplayDay>,
     isDocked: Boolean = false,
+    loadedMonthsOverride: Set<String>? = null,
     onCloseOrNavigate: (() -> Unit)? = null,
     isStillActive: () -> Boolean = { true },
     onJobCreated: ((Job) -> Unit)? = null,
@@ -223,7 +524,6 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
     var reloadAllowCardFn: (() -> Unit)? = null
     var reloadVacCardFn: (() -> Unit)? = null
     var refreshWorkPctPillFn: (() -> Unit)? = null
-    var refreshPayoutPillFn: (() -> Unit)? = null
     if (ShiftAllowanceHelper.hasMonthlySalaryForDate(context, periodEnd)) {
         val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
         val (wBg, wBd, wFg) = UiStyleHelper.warningColors(context)
@@ -231,7 +531,7 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
         val infoFgColor = UiStyleHelper.parseColorCached(iFg)
         val warnFgColor = UiStyleHelper.parseColorCached(wFg)
         val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
-        val availMonthsForMismatch = LinkedHashSet<String>().apply {
+        val availMonthsForMismatch = loadedMonthsOverride ?: LinkedHashSet<String>().apply {
             if (currentMonthLoaded) add(displayedMonth.toString())
             addAll(adjacentLoadedMonths)
         }
@@ -335,77 +635,6 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
         )
     }
 
-    run {
-        val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
-        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
-        val infoFgColor = UiStyleHelper.parseColorCached(iFg)
-        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
-
-        val payoutRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            visibility = View.GONE
-        }
-        val tvPayoutLabel = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTypeface(typeface, Typeface.BOLD)
-            UiStyleHelper.applyTabularNums(this)
-        }
-        val tvPayoutAction = TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.period_work_pct_change_btn)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(typeface, Typeface.BOLD)
-        }
-        payoutRow.addView(tvPayoutLabel, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
-        payoutRow.addView(tvPayoutAction)
-
-        fun refreshPayoutRow() {
-            val active = ShiftAllowanceHelper.isSalaryEstimatesActive(context) &&
-                ShiftAllowanceHelper.isPaydayConfigured(context)
-            val pDate = if (active) ShiftAllowanceHelper.resolvePeriodPayoutDate(context, periodStart, periodEnd) else null
-            if (!active || pDate == null) {
-                payoutRow.visibility = View.GONE
-                return
-            }
-            val isOv = ShiftAllowanceHelper.getPeriodPayoutOverride(context, periodStart) != null
-            val dStr = pDate.format(FMT_DATE_SINGLE)
-            if (isOv) {
-                tvPayoutLabel.text = DemoModeHelper.str(context, R.string.period_payout_pill_override, dStr)
-                tvPayoutLabel.setTextColor(infoFgColor)
-                payoutRow.background = UiStyleHelper.rippleHairlineBg(context, iBg, 9f, strokeHex = iBd)
-                tvPayoutAction.setTextColor(infoFgColor)
-            } else {
-                tvPayoutLabel.text = DemoModeHelper.str(context, R.string.period_payout_pill_default, dStr)
-                tvPayoutLabel.setTextColor(secondaryColor)
-                payoutRow.background = UiStyleHelper.rippleHairlineBg(context, btnBg, 9f)
-                tvPayoutAction.setTextColor(accentColor)
-            }
-            payoutRow.visibility = View.VISIBLE
-        }
-        refreshPayoutPillFn = ::refreshPayoutRow
-        refreshPayoutRow()
-
-        payoutRow.setOnClickListener {
-            UiStyleHelper.performTickHaptic(it)
-            ShiftSummaryCardsHelper.showPeriodPayoutDateDialog(
-                context = context,
-                periodLabel = cardTitleText,
-                periodStart = periodStart,
-                periodEnd = periodEnd
-            ) {
-                refreshPayoutRow()
-                onRefreshParent?.invoke()
-            }
-        }
-        summaryBox.addView(
-            payoutRow,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(8)
-            }
-        )
-    }
-
     root.addView(
         summaryBox,
         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -470,6 +699,21 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
+            periodBalance.capturedMidPeriodDate?.let { capDate ->
+                balBox.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(
+                            context,
+                            R.string.period_balance_mid_capture_note,
+                            capDate.format(FMT_SHORT_DATE)
+                        )
+                        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setPadding(0, dp(4), 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+            }
 
             val balActions = LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -599,14 +843,15 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
     }
 
     // SOTE-TES haittatyölisäerittely ja ylityöarvio 3 viikon jaksolta
-    val periodAllow = ShiftAllowanceHelper.computeRangeAllowances(periodStart, periodEnd, combinedMap)
+    val periodAllow = ShiftAllowanceHelper.computeRangeAllowances(context, periodStart, periodEnd, combinedMap)
     if (periodAllow.shiftCount > 0) {
         val allowBoxHost = LinearLayout(context).apply { orientation = VERTICAL }
         fun populateAllowHost() {
             allowBoxHost.removeAllViews()
+            val freshPeriodAllow = ShiftAllowanceHelper.computeRangeAllowances(context, periodStart, periodEnd, combinedMap)
             val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(
                 context = context,
-                summary = periodAllow,
+                summary = freshPeriodAllow,
                 referenceDate = periodEnd,
                 rangeStart = periodStart,
                 rangeEnd = periodEnd,
@@ -614,10 +859,11 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
                 periodBalance = periodBalance,
                 onSalaryChanged = {
                     refreshWorkPctPillFn?.invoke()
-                    refreshPayoutPillFn?.invoke()
                     reloadVacCardFn?.invoke()
                     onRefreshParent?.invoke()
-                }
+                },
+                periodLabel = cardTitleText,
+                periodTag = "${pNum.number}/${pNum.year}"
             )
             allowBoxHost.addView(
                 allowBox,
@@ -629,7 +875,7 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
         root.addView(
             allowBoxHost,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(12)
+                bottomMargin = dp(10)
             }
         )
     }
@@ -659,6 +905,7 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
                     vacEst = est,
                     rangeEnd = periodEnd,
                     showHolidayBonus = false,
+                    showEditButton = periodAllow.shiftCount <= 0,
                     onEditSalary = {
                         refreshWorkPctPillFn?.invoke()
                         reloadAllowCardFn?.invoke()
@@ -670,7 +917,7 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
                     periodVacHost.addView(
                         card,
                         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                            bottomMargin = dp(12)
+                            bottomMargin = dp(10)
                         }
                     )
                     periodVacHost.visibility = View.VISIBLE
@@ -703,7 +950,7 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
         root.addView(
             periodReqBox,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(12)
+                bottomMargin = dp(10)
             }
         )
     }
@@ -910,14 +1157,6 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
                 )
             }
 
-            otherReqHost.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.period_other_req_tap_hint)
-                    setTextColor(mutedColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    setPadding(0, dp(2), 0, 0)
-                }
-            )
         }
 
         val cachedOther = NumeronApiClient.getCachedPeriodOtherRequests(context, periodStart, periodEnd)

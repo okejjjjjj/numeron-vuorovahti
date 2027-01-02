@@ -3,7 +3,6 @@ package fi.numeron.vuorovahti
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
@@ -312,20 +311,7 @@ internal class SettingsUiKit(private val context: Context) {
 
         val sw = Switch(context).apply {
             isChecked = initialChecked
-            thumbTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(
-                    accentColor,
-                    UiStyleHelper.parseColorCached(UiStyleHelper.switchThumbOffHex(context))
-                )
-            )
-            trackTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(
-                    UiStyleHelper.parseColorCached(UiStyleHelper.switchTrackOnHex(context)),
-                    UiStyleHelper.parseColorCached(UiStyleHelper.switchTrackOffHex(context))
-                )
-            )
+            UiStyleHelper.applySwitchTheme(context, this)
             setOnCheckedChangeListener { swView, checked ->
                 UiStyleHelper.performTickHaptic(swView)
                 onToggle?.invoke(checked)
@@ -933,6 +919,26 @@ internal class SettingsUiKit(private val context: Context) {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(4) }
         )
         sheet.show()
+    }
+
+    fun updateOrgUrlPreview(rawInput: String, tvOrgPreview: TextView) {
+        val raw = rawInput.trim()
+        if (raw.isEmpty()) {
+            tvOrgPreview.visibility = View.GONE
+        } else if (UrlNormalizer.isDemoInput(raw)) {
+            tvOrgPreview.text = "→ ${DemoModeHelper.str(context, R.string.settings_org_preview_demo)}"
+            tvOrgPreview.setTextColor(mutedTextColor)
+            tvOrgPreview.visibility = View.VISIBLE
+        } else {
+            val norm = UrlNormalizer.normalizeOrgUrl(raw)
+            if (norm.isNotEmpty()) {
+                tvOrgPreview.text = "→ $norm"
+                tvOrgPreview.setTextColor(accentColor)
+                tvOrgPreview.visibility = View.VISIBLE
+            } else {
+                tvOrgPreview.visibility = View.GONE
+            }
+        }
     }
 
     fun checkForAppUpdate(

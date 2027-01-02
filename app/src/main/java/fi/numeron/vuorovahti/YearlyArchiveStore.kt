@@ -87,6 +87,24 @@ internal object YearlyArchiveStore {
         return ok
     }
 
+    internal fun encodeAbsenceMaskPure(absences: List<CalendarDisplayAbsence>): Int {
+        var absMask = 0
+        for (abs in absences) {
+            val isPartial = ShiftDomainUtils.isPartialAbsence(abs.title) ||
+                ShiftDomainUtils.parseAbsenceTimeRange(abs.title) != null
+            if (isPartial) continue
+            val lower = abs.title.lowercase()
+            val isSick = abs.kind == "sick" || lower.contains("sair") || lower.contains("sick")
+            val isVac = ShiftAllowanceHelper.isAnnualVacationForPayIncrement(abs.title, abs.kind)
+            absMask = absMask or when {
+                isSick -> 1
+                isVac -> 4
+                else -> 2
+            }
+        }
+        return absMask
+    }
+
     private fun encodeMonth(data: MonthDisplayData): JSONObject {
         val unitIndexMap = LinkedHashMap<String, Int>()
         val unitsArr = JSONArray()
@@ -108,17 +126,7 @@ internal object YearlyArchiveStore {
 
         for (date in sortedDates) {
             val day = data.days[date] ?: continue
-            var absMask = 0
-            for (abs in day.absences) {
-                val lower = abs.title.lowercase()
-                val isSick = abs.kind == "sick" || lower.contains("sair") || lower.contains("sick")
-                val isVac = abs.kind == "vacation" || ShiftDomainUtils.isVacationLeave(abs.title)
-                absMask = absMask or when {
-                    isSick -> 1
-                    isVac -> 4
-                    else -> 2
-                }
-            }
+            val absMask = encodeAbsenceMaskPure(day.absences)
             if (day.shifts.isEmpty() && absMask == 0) continue
 
             val shiftsArr = JSONArray()
@@ -146,7 +154,7 @@ internal object YearlyArchiveStore {
         }
     }
 
-    private fun decodeMonth(year: Int, month: Int, obj: JSONObject, en: Boolean = false): MonthDisplayData {
+    private fun decodeMonth(context: Context, year: Int, month: Int, obj: JSONObject): MonthDisplayData {
         val uArr = obj.optJSONArray("u")
         val units = ArrayList<String>(uArr?.length() ?: 0)
         if (uArr != null) {
@@ -203,7 +211,7 @@ internal object YearlyArchiveStore {
                 if ((absMask and 1) != 0) {
                     absences.add(
                         CalendarDisplayAbsence(
-                            title = if (en) "Sick leave" else "Sairausloma",
+                            title = DemoModeHelper.str(context, R.string.archive_absence_sick),
                             kind = "sick",
                             spanDays = 1
                         )
@@ -212,7 +220,7 @@ internal object YearlyArchiveStore {
                 if ((absMask and 4) != 0) {
                     absences.add(
                         CalendarDisplayAbsence(
-                            title = if (en) "Annual leave" else "Vuosiloma",
+                            title = DemoModeHelper.str(context, R.string.archive_absence_vacation),
                             kind = "vacation",
                             spanDays = 1
                         )
@@ -221,7 +229,7 @@ internal object YearlyArchiveStore {
                 if ((absMask and 2) != 0) {
                     absences.add(
                         CalendarDisplayAbsence(
-                            title = if (en) "Absence" else "Poissaolo",
+                            title = DemoModeHelper.str(context, R.string.archive_absence_other),
                             kind = "other",
                             spanDays = 1
                         )
@@ -398,9 +406,8 @@ internal object YearlyArchiveStore {
             ensureLoadedLocked(appCtx)
             monthsMap[key]
         } ?: return null
-        val en = DemoModeHelper.isEnglish(context)
         return try {
-            decodeMonth(year, month, obj, en)
+            decodeMonth(context, year, month, obj)
         } catch (_: Exception) {
             null
         }

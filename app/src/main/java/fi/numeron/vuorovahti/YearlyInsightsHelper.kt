@@ -28,6 +28,7 @@ import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -80,7 +81,11 @@ object YearlyInsightsHelper {
         val hitPercent: Int?,
         val bestTypeLabel: String? = null,
         val bestTypeHits: Int = 0,
-        val bestTypeTotal: Int = 0
+        val bestTypeTotal: Int = 0,
+        val mostCommonTypeLabel: String? = null,
+        val mostCommonTypeCount: Int = 0,
+        val weekdayCount: Int = 0,
+        val weekendCount: Int = 0
     )
 
     data class ScheduleVolatilityStats(
@@ -93,13 +98,25 @@ object YearlyInsightsHelper {
         val isDemoSample: Boolean = false
     )
 
+    data class StampAccuracyStats(
+        val matchedShifts: Int,
+        val inSampleCount: Int,
+        val outSampleCount: Int,
+        val onTimeCount: Int,
+        val totalStampsCompared: Int,
+        val onTimePercent: Int,
+        val avgStartDeltaMinutes: Double?,
+        val avgEndDeltaMinutes: Double?
+    )
+
     data class YearlyInsightsData(
         val year: Int,
         val hourlyMinutes: IntArray,
         val dayCodes: IntArray,
         val dayLabels: Array<String>,
         val requestHits: RequestHitStats?,
-        val volatility: ScheduleVolatilityStats?
+        val volatility: ScheduleVolatilityStats?,
+        val stampAccuracy: StampAccuracyStats? = null
     )
 
 
@@ -116,6 +133,7 @@ object YearlyInsightsHelper {
     ): PeriodWorkloadInfo? {
         val zone = ZoneId.systemDefault()
         val homeUnit = DemoModeHelper.resolveHomeUnitName(context).trim()
+        val unitMergeMap = ShiftDomainUtils.getUnitMergeMap(context)
         val checkOther = DemoModeHelper.isHighlightOtherLocationEnabled(context) && homeUnit.isNotEmpty()
 
         var shiftCount = 0
@@ -171,9 +189,10 @@ object YearlyInsightsHelper {
                     var bundledHasOther = false
                     for (part in bundled.parts) {
                         totalMinutes += ShiftDomainUtils.shiftDurationMinutes(d, part)
-                        if (checkOther && part.location.isNotBlank() && ShiftDomainUtils.isOtherLocation(homeUnit, part.location, part.rawTitle)) {
+                        if (checkOther && part.location.isNotBlank() && ShiftDomainUtils.isOtherLocation(homeUnit, unitMergeMap, part.location, part.rawTitle)) {
                             bundledHasOther = true
-                            otherUnitsSet.add(ShiftDomainUtils.normalizeUnitToken(part.location).ifBlank { part.location.trim().lowercase() })
+                            val resolvedLoc = ShiftDomainUtils.resolveMergedUnitName(part.location, unitMergeMap)
+                            otherUnitsSet.add(ShiftDomainUtils.normalizeUnitToken(resolvedLoc).ifBlank { resolvedLoc.trim().lowercase() })
                         }
                         val (sZdt, eZdt) = ShiftDomainUtils.resolveShiftZonedBounds(d, part.startMinutes, part.endMinutes, zone)
                         if (dayFirstStartZdt == null || sZdt.isBefore(dayFirstStartZdt)) {
@@ -273,14 +292,8 @@ object YearlyInsightsHelper {
 
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = UiStyleHelper.cardCornerAccentBg(
-                context = context,
-                fillHex = altBg,
-                radiusDp = 14f,
-                accentHex = pillFg,
-                strong = false
-            )
-            setPadding(context.dp(14), context.dp(10), context.dp(14), context.dp(10))
+            background = UiStyleHelper.hairlineBg(context, altBg, 14f)
+            setPadding(context.dp(14), context.dp(11), context.dp(14), context.dp(11))
         }
 
         val headerRow = LinearLayout(context).apply {
@@ -397,12 +410,32 @@ object YearlyInsightsHelper {
         var partial = 0
         var rejected = 0
         var pending = 0
+        var weekdayCount = 0
+        var weekendCount = 0
         val typeStats = LinkedHashMap<String, Pair<Int, Int>>()
+        val allTypeCounts = LinkedHashMap<String, Int>()
 
         for (item in matching) {
             val code = ShiftRequestsHelper.resolveStatusCode(item.statusCode, item.statusDescription)
             val label = ShiftRequestsHelper.translateRequestTypeLabel(context, item.type).ifBlank {
                 DemoModeHelper.str(context, R.string.ui_2b9745b6)
+            }
+            allTypeCounts[label] = (allTypeCounts[label] ?: 0) + 1
+            val fDate = item.dateFrom
+            if (fDate != null) {
+                val tDate: LocalDate = (item.dateTo ?: fDate).let { if (it.isBefore(fDate)) fDate else it }
+                var touchesWknd = false
+                var dCur: LocalDate = fDate
+                var guard = 0
+                while (!dCur.isAfter(tDate) && guard < 14) {
+                    if (dCur.dayOfWeek == DayOfWeek.SATURDAY || dCur.dayOfWeek == DayOfWeek.SUNDAY) {
+                        touchesWknd = true
+                        break
+                    }
+                    dCur = dCur.plusDays(1)
+                    guard++
+                }
+                if (touchesWknd) weekendCount++ else weekdayCount++
             }
             when (code) {
                 50 -> {
@@ -442,6 +475,8 @@ object YearlyInsightsHelper {
             null
         }
 
+        val mostCommon = allTypeCounts.entries.maxByOrNull { it.value }
+
         return RequestHitStats(
             total = matching.size,
             approved = approved,
@@ -452,7 +487,11 @@ object YearlyInsightsHelper {
             hitPercent = hitPercent,
             bestTypeLabel = bestEntry?.key,
             bestTypeHits = bestEntry?.value?.first ?: 0,
-            bestTypeTotal = bestEntry?.value?.second ?: 0
+            bestTypeTotal = bestEntry?.value?.second ?: 0,
+            mostCommonTypeLabel = mostCommon?.key,
+            mostCommonTypeCount = mostCommon?.value ?: 0,
+            weekdayCount = weekdayCount,
+            weekendCount = weekendCount
         )
     }
 
@@ -590,6 +629,125 @@ object YearlyInsightsHelper {
     // 4. VUOSIKOOSTEEN 24H VUOROKELLO + VUODEN VÄRIKARTTA + ANALYYSIT
     // =========================================================================
 
+    internal const val MIN_STAMP_ACCURACY_SHIFTS = 15
+    internal const val MIN_STAMP_ACCURACY_SAMPLES = 24
+
+    internal fun computeStampAccuracyPure(
+        year: Int,
+        allDays: Map<LocalDate, CalendarDisplayDay>,
+        stampRows: List<StampHistoryRow>,
+        zone: ZoneId = ZoneId.systemDefault(),
+        minMatchedShifts: Int = MIN_STAMP_ACCURACY_SHIFTS,
+        minStampsCompared: Int = MIN_STAMP_ACCURACY_SAMPLES
+    ): StampAccuracyStats? {
+        if (allDays.isEmpty() || stampRows.isEmpty()) return null
+        val matchedDates = HashSet<LocalDate>()
+        var inCount = 0
+        var outCount = 0
+        var inDeltaSum = 0L
+        var outDeltaSum = 0L
+        var onTimeCount = 0
+        val seenStampKeys = HashSet<String>()
+        val dedupedRows = LinkedHashMap<String, StampHistoryRow>(stampRows.size)
+        for ((idx, row) in stampRows.withIndex()) {
+            val cleanId = row.rowId.trim().takeIf { it.isNotEmpty() && it != "0" }
+            val k = if (cleanId != null) "id:$cleanId" else "pos:$idx"
+            dedupedRows[k] = row
+        }
+
+        for (row in dedupedRows.values) {
+            val dt = ShiftDomainUtils.parseStampRowDateTime(row) ?: continue
+            val stampDate = dt.toLocalDate()
+            val isPrevYearEveIn = stampDate.year == year - 1 && stampDate.monthValue == 12 && stampDate.dayOfMonth == 31 && row.isIn
+            val isNextYearNewYearOut = stampDate.year == year + 1 && stampDate.monthValue == 1 && stampDate.dayOfMonth == 1 && !row.isIn
+            if (stampDate.year != year && !isPrevYearEveIn && !isNextYearNewYearOut) {
+                continue
+            }
+            val dedupKey = "${dt}_${row.isIn}"
+            if (!seenStampKeys.add(dedupKey)) continue
+            val stampZdt = dt.atZone(zone)
+
+            var bestAbsDiff = Long.MAX_VALUE
+            var bestSignedDiff = 0L
+            var bestShiftDate: LocalDate? = null
+
+            val candidateDates = if (row.isIn) {
+                listOf(stampDate, stampDate.plusDays(1))
+            } else {
+                listOf(stampDate, stampDate.minusDays(1))
+            }
+            for (cDate in candidateDates) {
+                if (cDate.year != year) continue
+                val day = allDays[cDate] ?: continue
+                if (day.shifts.isEmpty()) continue
+                for (bundled in ShiftDomainUtils.bundleConsecutiveDisplayShifts(day.shifts)) {
+                    val firstPart = bundled.parts.first()
+                    val lastPart = bundled.parts.last()
+                    val (sZdt, _) = ShiftDomainUtils.resolveShiftZonedBounds(cDate, firstPart.startMinutes, firstPart.endMinutes, zone)
+                    val (_, eZdt) = ShiftDomainUtils.resolveShiftZonedBounds(cDate, lastPart.startMinutes, lastPart.endMinutes, zone)
+                    val targetZdt = if (row.isIn) sZdt else eZdt
+                    val diffMins = Duration.between(targetZdt, stampZdt).toMinutes()
+                    val absDiff = abs(diffMins)
+                    if (absDiff <= 120L && absDiff < bestAbsDiff) {
+                        bestAbsDiff = absDiff
+                        bestSignedDiff = diffMins
+                        bestShiftDate = cDate
+                    }
+                }
+            }
+            if (bestShiftDate != null) {
+                matchedDates.add(bestShiftDate)
+                if (row.isIn) {
+                    inCount++
+                    inDeltaSum += bestSignedDiff
+                } else {
+                    outCount++
+                    outDeltaSum += bestSignedDiff
+                }
+                if (bestAbsDiff <= 5L) {
+                    onTimeCount++
+                }
+            }
+        }
+        val totalCompared = inCount + outCount
+        if (matchedDates.size < minMatchedShifts || totalCompared < minStampsCompared) return null
+        val onTimePct = ((onTimeCount.toDouble() / totalCompared.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+        return StampAccuracyStats(
+            matchedShifts = matchedDates.size,
+            inSampleCount = inCount,
+            outSampleCount = outCount,
+            onTimeCount = onTimeCount,
+            totalStampsCompared = totalCompared,
+            onTimePercent = onTimePct,
+            avgStartDeltaMinutes = if (inCount > 0) inDeltaSum.toDouble() / inCount.toDouble() else null,
+            avgEndDeltaMinutes = if (outCount > 0) outDeltaSum.toDouble() / outCount.toDouble() else null
+        )
+    }
+
+    internal fun computeHourlyMinutes(
+        allDays: Map<LocalDate, CalendarDisplayDay>,
+        year: Int
+    ): IntArray {
+        val hourlyMinutes = IntArray(24)
+        for ((d, day) in allDays) {
+            if (d.year != year || day.shifts.isEmpty()) continue
+            for (sh in day.shifts) {
+                val s = sh.startMinutes.coerceIn(0, 24 * 60)
+                var e = sh.endMinutes.coerceIn(0, 24 * 60)
+                if (e <= s) e += 24 * 60
+                var cursor = s
+                while (cursor < e) {
+                    val hIdx = (cursor / 60) % 24
+                    val nextBoundary = ((cursor / 60) + 1) * 60
+                    val segEnd = min(e, nextBoundary)
+                    hourlyMinutes[hIdx] += (segEnd - cursor)
+                    cursor = segEnd
+                }
+            }
+        }
+        return hourlyMinutes
+    }
+
     fun computeYearlyInsights(
         context: Context,
         year: Int,
@@ -666,6 +824,12 @@ object YearlyInsightsHelper {
 
         val reqHits = computeRequestHitStats(context, yearStart, yearEnd, strictStartInRange = true)
         val volatility = computeYearlyVolatility(context, year, coveredMonths)
+        val stampRows = if (DemoModeHelper.isDemoEnabled(context)) {
+            DemoModeHelper.getDemoStampHistoryRows(context)
+        } else {
+            NumeronCacheStore.loadStampHistoryForAccuracy(context)
+        }
+        val stampAccuracy = computeStampAccuracyPure(year, allDays, stampRows)
 
         return YearlyInsightsData(
             year = year,
@@ -673,7 +837,8 @@ object YearlyInsightsHelper {
             dayCodes = dayCodes,
             dayLabels = dayLabels,
             requestHits = reqHits,
-            volatility = volatility
+            volatility = volatility,
+            stampAccuracy = stampAccuracy
         )
     }
 
@@ -734,7 +899,7 @@ object YearlyInsightsHelper {
         val clockCard = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = UiStyleHelper.hairlineBg(context, altBg, 12f)
+            background = UiStyleHelper.hairlineBg(context, altBg, 14f)
             setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
         }
         val clockView = ShiftClock24hView(
@@ -871,7 +1036,7 @@ object YearlyInsightsHelper {
 
             val mapCard = LinearLayout(context).apply {
                 orientation = VERTICAL
-                background = UiStyleHelper.hairlineBg(context, altBg, 12f)
+                background = UiStyleHelper.hairlineBg(context, altBg, 14f)
                 setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(8))
             }
             val colorMapView = YearColorMapView(
@@ -953,7 +1118,7 @@ object YearlyInsightsHelper {
                 }
                 val reqCard = LinearLayout(context).apply {
                     orientation = VERTICAL
-                    background = UiStyleHelper.hairlineBg(context, altBg, 12f)
+                    background = UiStyleHelper.hairlineBg(context, altBg, 14f)
                     setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
                 }
                 val top = LinearLayout(context).apply {
@@ -1014,6 +1179,38 @@ object YearlyInsightsHelper {
                         }
                     )
                 }
+                val charParts = ArrayList<String>(2)
+                if (rh.mostCommonTypeLabel != null && rh.mostCommonTypeCount >= 2) {
+                    charParts.add(
+                        DemoModeHelper.str(
+                            context,
+                            R.string.yearly_req_char_top_type,
+                            rh.mostCommonTypeLabel,
+                            rh.mostCommonTypeCount
+                        )
+                    )
+                }
+                val datedTotal = rh.weekdayCount + rh.weekendCount
+                if (datedTotal >= 2) {
+                    val wkndPct = ((rh.weekendCount.toDouble() / datedTotal.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+                    val wkdayPct = 100 - wkndPct
+                    charParts.add(DemoModeHelper.str(context, R.string.yearly_req_char_split, wkdayPct, wkndPct))
+                }
+                if (charParts.isNotEmpty()) {
+                    infoCol.addView(
+                        TextView(context).apply {
+                            text = DemoModeHelper.str(
+                                context,
+                                R.string.yearly_req_char_line,
+                                charParts.joinToString(" • ")
+                            )
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setPadding(0, context.dp(2), 0, 0)
+                            UiStyleHelper.applyTabularNums(this)
+                        }
+                    )
+                }
                 top.addView(infoCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
                 reqCard.addView(top, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
                 if (rh.decided > 0) {
@@ -1060,7 +1257,7 @@ object YearlyInsightsHelper {
             }
             val volCard = LinearLayout(context).apply {
                 orientation = VERTICAL
-                background = UiStyleHelper.hairlineBg(context, altBg, 12f)
+                background = UiStyleHelper.hairlineBg(context, altBg, 14f)
                 setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
             }
             val top = LinearLayout(context).apply {
@@ -1115,6 +1312,92 @@ object YearlyInsightsHelper {
                 }
             )
             parent.addView(volCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
+        }
+
+        // 5. Leimaustarkkuus (näytetään vain kun vuodelta on vuoroihin osuvaa leimausdataa)
+        insights.stampAccuracy?.let { sa ->
+            parent.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.yearly_stamp_acc_header)
+                    setTextColor(accentColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    isAllCaps = true
+                    letterSpacing = 0.05f
+                    setPadding(0, context.dp(2), 0, context.dp(6))
+                }
+            )
+            val (aBg, aBd, aFg) = when {
+                sa.onTimePercent >= 75 -> UiStyleHelper.positiveColors(context)
+                sa.onTimePercent >= 50 -> UiStyleHelper.infoColors(context)
+                else -> UiStyleHelper.warningColors(context)
+            }
+            val accCard = LinearLayout(context).apply {
+                orientation = VERTICAL
+                background = UiStyleHelper.hairlineBg(context, altBg, 14f)
+                setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+            }
+            val top = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            top.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.yearly_stamp_acc_ontime_val, sa.onTimePercent)
+                    setTextColor(primaryColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    UiStyleHelper.applyTabularNums(this)
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            top.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.yearly_stamp_acc_pill, sa.onTimeCount, sa.totalStampsCompared)
+                    setTextColor(UiStyleHelper.parseColorCached(aFg))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    background = UiStyleHelper.hairlineBg(context, aBg, 99f, aBd)
+                    setPadding(context.dp(8), context.dp(2), context.dp(8), context.dp(2))
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            accCard.addView(top, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+            fun formatDeltaPhrase(avgMins: Double, isIn: Boolean): String {
+                val rounded = avgMins.roundToInt()
+                val dirRes = if (isIn) R.string.yearly_stamp_acc_in_prefix else R.string.yearly_stamp_acc_out_prefix
+                val dirPrefix = DemoModeHelper.str(context, dirRes)
+                return when {
+                    rounded == 0 -> DemoModeHelper.str(context, R.string.yearly_stamp_acc_exact, dirPrefix)
+                    rounded < 0 -> DemoModeHelper.str(context, R.string.yearly_stamp_acc_early, dirPrefix, abs(rounded))
+                    else -> DemoModeHelper.str(context, R.string.yearly_stamp_acc_late, dirPrefix, rounded)
+                }
+            }
+            val deltaParts = ArrayList<String>(2)
+            sa.avgStartDeltaMinutes?.let { deltaParts.add(formatDeltaPhrase(it, isIn = true)) }
+            sa.avgEndDeltaMinutes?.let { deltaParts.add(formatDeltaPhrase(it, isIn = false)) }
+            if (deltaParts.isNotEmpty()) {
+                accCard.addView(
+                    TextView(context).apply {
+                        text = deltaParts.joinToString(" • ")
+                        setTextColor(secondaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setPadding(0, context.dp(4), 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+            }
+            accCard.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.yearly_stamp_acc_basis, sa.matchedShifts)
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setPadding(0, context.dp(3), 0, 0)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            parent.addView(accCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
         }
     }
 

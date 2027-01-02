@@ -823,6 +823,7 @@ internal object NativeBulletinsSheet {
                         }
                     }
                 )
+                UiStyleHelper.beginSmoothLayoutTransition(root, 160L)
                 conflictHost.addView(
                     conflictCard,
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -830,6 +831,7 @@ internal object NativeBulletinsSheet {
                     }
                 )
                 conflictHost.visibility = View.VISIBLE
+                UiStyleHelper.animateFadeIn(conflictCard, 150L)
             }
         }
 
@@ -973,6 +975,7 @@ internal object NativeBulletinsSheet {
                 return
             }
             headerTv.text = DemoModeHelper.str(context, R.string.bulletins_header_count, visible.size)
+            UiStyleHelper.beginSmoothLayoutTransition(listHost, 145L)
             listHost.removeAllViews()
 
             for (i in visible.indices) {
@@ -1212,6 +1215,10 @@ internal object NativeBulletinsSheet {
 
         fun renderList() {
             if (!dialog.isShowing) return
+            val hadRows = listHost.childCount > 0
+            if (hadRows) {
+                UiStyleHelper.beginSmoothLayoutTransition(listHost, 145L)
+            }
             listHost.removeAllViews()
             statusSpinner.visibility = if (isFetching) View.VISIBLE else View.GONE
             btnRefresh.isEnabled = !isFetching
@@ -1435,6 +1442,9 @@ internal object NativeBulletinsSheet {
                         bottomMargin = if (i < currentItems.lastIndex) context.dp(8) else context.dp(12)
                     }
                 )
+            }
+            if (!hadRows && currentItems.isNotEmpty()) {
+                UiStyleHelper.animateFadeIn(listHost, 145L)
             }
         }
 

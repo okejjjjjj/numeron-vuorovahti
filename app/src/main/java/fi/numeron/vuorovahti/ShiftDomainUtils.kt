@@ -19,6 +19,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import java.time.YearMonth
 import android.content.SharedPreferences
+import org.json.JSONObject
 import kotlin.math.abs
 
 /**
@@ -61,7 +62,7 @@ internal object ShiftDomainUtils {
     val MONTH_CACHE_FILE_REGEX = Regex("^vv_month_(\\d{4})_(\\d{1,2})\\.json$")
     val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
     private val GENERIC_SHIFT_PLACEHOLDER_REGEX = Regex(
-        "^(?:\\d+\\s+)?(?:työ(?:tä|vuoroa?)?|vuoroa?|töitä|works?|shifts?|arbeten?|pass)$",
+        "^(?:\\d+\\s+)?(?:työ(?:tä|aikaa?|vuoroa?)?|vuoroa?|töitä|works?(?:\\s+time)?|shifts?|arbeten?|arbetstid|pass)$",
         RegexOption.IGNORE_CASE
     )
 
@@ -120,7 +121,10 @@ internal object ShiftDomainUtils {
         return null
     }
 
-    fun parseStampRowDateTime(row: StampHistoryRow): LocalDateTime? {
+    fun parseStampRowDateTime(
+        row: StampHistoryRow,
+        referenceDate: LocalDate = LocalDate.now()
+    ): LocalDateTime? {
         val timeMatch = STAMP_TIME_REGEX.find(row.timeText.trim()) ?: return null
         val hh = timeMatch.groupValues[1].toIntOrNull() ?: return null
         val mm = timeMatch.groupValues[2].toIntOrNull() ?: return null
@@ -130,10 +134,9 @@ internal object ShiftDomainUtils {
             return null
         }
         val dayClean = row.dayText.trim().lowercase()
-        val today = LocalDate.now()
         val date = when {
-            dayClean == "tänään" || dayClean == "today" || dayClean == "idag" -> today
-            dayClean == "eilen" || dayClean == "yesterday" || dayClean == "igår" -> today.minusDays(1)
+            dayClean == "tänään" || dayClean == "today" || dayClean == "idag" -> referenceDate
+            dayClean == "eilen" || dayClean == "yesterday" || dayClean == "igår" -> referenceDate.minusDays(1)
             else -> parseFlexibleServerDate(dayClean)
         } ?: return null
         return LocalDateTime.of(date, time)
@@ -383,6 +386,98 @@ internal object ShiftDomainUtils {
     }
 
     @Volatile
+    var unitMergeVersion: Int = 0
+        private set
+
+    private val unitMergeCacheLock = Any()
+    private var cachedUnitMergeDemo: Boolean? = null
+    private var cachedUnitMergeRaw: String? = null
+    private var cachedUnitMergeMap: Map<String, String> = emptyMap()
+
+    fun invalidateUnitMergeCache() {
+        synchronized(unitMergeCacheLock) {
+            cachedUnitMergeDemo = null
+            cachedUnitMergeRaw = null
+            cachedUnitMergeMap = emptyMap()
+        }
+        cachedInferredHomeKey = ""
+        cachedInferredHomeAtMs = 0L
+        unitMergeVersion++
+    }
+
+    fun getUnitMergeMap(context: Context): Map<String, String> {
+        val isDemo = DemoModeHelper.isDemoEnabled(context)
+        val key = demoScopedPrefKey(context, PrefKeys.UNIT_MERGE_MAP_JSON)
+        val raw = context.numeronPrefs().getString(key, "").orEmpty().trim()
+        synchronized(unitMergeCacheLock) {
+            if (cachedUnitMergeDemo == isDemo && cachedUnitMergeRaw == raw) {
+                return cachedUnitMergeMap
+            }
+        }
+        val result = if (raw.isEmpty()) {
+            emptyMap()
+        } else {
+            val map = LinkedHashMap<String, String>()
+            try {
+                val obj = JSONObject(raw)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next().trim()
+                    val v = obj.optString(k, "").trim()
+                    if (k.isNotEmpty() && v.isNotEmpty() && k != v) {
+                        map[k] = v
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            map
+        }
+        synchronized(unitMergeCacheLock) {
+            cachedUnitMergeDemo = isDemo
+            cachedUnitMergeRaw = raw
+            cachedUnitMergeMap = result
+        }
+        return result
+    }
+
+    fun resolveMergedUnitName(rawUnit: String, mergeMap: Map<String, String>): String {
+        val initial = rawUnit.trim()
+        if (initial.isEmpty() || mergeMap.isEmpty()) return initial
+        var normLookup: Map<String, String>? = null
+        fun findNext(cur: String): String? {
+            mergeMap[cur]?.let { return it }
+            val stripped = cur.replace(LEADING_NUMS_REGEX, "").trim()
+            if (stripped.isNotEmpty() && stripped != cur) {
+                mergeMap[stripped]?.let { return it }
+            }
+            val lookup = normLookup ?: LinkedHashMap<String, String>(mergeMap.size).also { m ->
+                for ((k, v) in mergeMap) {
+                    val nk = normalizeUnitToken(k)
+                    if (nk.isNotEmpty() && nk !in m) m[nk] = v
+                }
+                normLookup = m
+            }
+            val curNorm = normalizeUnitToken(cur)
+            return if (curNorm.isNotEmpty()) lookup[curNorm] else null
+        }
+        var cur = initial
+        val visited = HashSet<String>()
+        var steps = 0
+        while (steps < 8 && cur.isNotEmpty()) {
+            val curKey = cur.lowercase()
+            if (!visited.add(curKey)) break
+            val next = findNext(cur) ?: break
+            if (next.equals(cur, ignoreCase = true)) break
+            cur = next
+            steps++
+        }
+        return cur
+    }
+
+    fun resolveMergedUnitName(context: Context, rawUnit: String): String =
+        resolveMergedUnitName(rawUnit, getUnitMergeMap(context))
+
+    @Volatile
     private var cachedInferredHomeKey: String = ""
     @Volatile
     private var cachedInferredHomeAtMs: Long = 0L
@@ -393,11 +488,21 @@ internal object ShiftDomainUtils {
         val homeTrimmed = homeUnitRaw.trim()
         if (homeTrimmed.isEmpty()) return emptySet()
 
-        val direct = FinnishMunicipalities.extractMunicipalities(homeTrimmed)
+        val mergeMap = getUnitMergeMap(context)
+        val direct = LinkedHashSet<String>()
+        direct.addAll(FinnishMunicipalities.extractMunicipalities(homeTrimmed))
+        if (mergeMap.isNotEmpty()) {
+            for (part in homeTrimmed.split(",", ";", "|")) {
+                val resolvedPart = resolveMergedUnitName(part, mergeMap)
+                if (resolvedPart.isNotEmpty()) {
+                    direct.addAll(FinnishMunicipalities.extractMunicipalities(resolvedPart))
+                }
+            }
+        }
         if (direct.isNotEmpty()) return direct
 
         val isDemo = DemoModeHelper.isDemoEnabled(context)
-        val cacheKey = "$isDemo|${homeTrimmed.lowercase()}"
+        val cacheKey = "$isDemo|$unitMergeVersion|${homeTrimmed.lowercase()}"
         val nowMs = System.currentTimeMillis()
         if (cachedInferredHomeKey == cacheKey && (nowMs - cachedInferredHomeAtMs) < 30_000L) {
             return cachedInferredHomeMunicipalities
@@ -408,8 +513,9 @@ internal object ShiftDomainUtils {
             val shifts = loadCachedOrDemoWorkShifts(context)
             for (sh in shifts) {
                 if (sh.isAllDayLeave || sh.location.isBlank()) continue
-                if (!isOtherLocation(homeTrimmed, sh.location, sh.title)) {
-                    found.addAll(FinnishMunicipalities.extractMunicipalities(sh.location))
+                if (!isOtherLocation(homeTrimmed, mergeMap, sh.location, sh.title)) {
+                    val resolvedLoc = resolveMergedUnitName(sh.location, mergeMap)
+                    found.addAll(FinnishMunicipalities.extractMunicipalities(resolvedLoc))
                 }
             }
             if (!isDemo && found.isEmpty()) {
@@ -419,8 +525,9 @@ internal object ShiftDomainUtils {
                     for (day in mc.days.values) {
                         for (sh in day.shifts) {
                             if (sh.location.isBlank()) continue
-                            if (!isOtherLocation(homeTrimmed, sh.location, sh.rawTitle)) {
-                                found.addAll(FinnishMunicipalities.extractMunicipalities(sh.location))
+                            if (!isOtherLocation(homeTrimmed, mergeMap, sh.location, sh.rawTitle)) {
+                                val resolvedLoc = resolveMergedUnitName(sh.location, mergeMap)
+                                found.addAll(FinnishMunicipalities.extractMunicipalities(resolvedLoc))
                             }
                         }
                     }
@@ -442,30 +549,55 @@ internal object ShiftDomainUtils {
     ): String {
         val trimmed = locationRaw.trim()
         if (trimmed.isEmpty()) return ""
+        val mergeMap = getUnitMergeMap(context)
+        val resolved = if (mergeMap.isNotEmpty()) resolveMergedUnitName(trimmed, mergeMap) else trimmed
+        val baseLoc = resolved.ifBlank { trimmed }
         val homeTrimmed = homeUnitRaw.trim()
-        if (homeTrimmed.isEmpty()) return trimmed
+        if (homeTrimmed.isEmpty()) return baseLoc
 
         val homeMunicipalities = resolveHomeMunicipalities(context, homeTrimmed)
-        if (homeMunicipalities.isEmpty()) return trimmed
+        if (homeMunicipalities.isEmpty()) return baseLoc
 
-        val locMunicipalities = FinnishMunicipalities.extractMunicipalities(trimmed)
+        val locMunicipalities = FinnishMunicipalities.extractMunicipalities(baseLoc)
         val matching = locMunicipalities.intersect(homeMunicipalities)
-        if (matching.isEmpty()) return trimmed
+        if (matching.isEmpty()) return baseLoc
 
-        return FinnishMunicipalities.stripMunicipalities(trimmed, matching)
+        return FinnishMunicipalities.stripMunicipalities(baseLoc, matching)
     }
 
-    fun isOtherLocation(homeUnitRaw: String, vararg candidatesRaw: String): Boolean {
-        val homeTokens = homeUnitRaw
+    fun isOtherLocation(
+        homeUnitRaw: String,
+        mergeMap: Map<String, String>,
+        vararg candidatesRaw: String
+    ): Boolean {
+        val rawHomeParts = homeUnitRaw
             .split(",", ";", "|")
-            .map { normalizeUnitToken(it) }
-            .filter { it.length >= 2 }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val homeTokens = LinkedHashSet<String>()
+        for (part in rawHomeParts) {
+            val normOrig = normalizeUnitToken(part)
+            if (normOrig.length >= 2) homeTokens.add(normOrig)
+            if (mergeMap.isNotEmpty()) {
+                val mergedPart = resolveMergedUnitName(part, mergeMap)
+                val normMerged = normalizeUnitToken(mergedPart)
+                if (normMerged.length >= 2) homeTokens.add(normMerged)
+            }
+        }
         if (homeTokens.isEmpty()) return false
 
-        val candidates = candidatesRaw
-            .filterNot { isGenericShiftPlaceholder(it) }
-            .map { normalizeUnitToken(it) }
-            .filter { it.isNotEmpty() && !isGenericShiftPlaceholder(it) }
+        val candidates = ArrayList<String>(candidatesRaw.size)
+        for (raw in candidatesRaw) {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) continue
+            val merged = if (mergeMap.isNotEmpty()) resolveMergedUnitName(trimmed, mergeMap) else trimmed
+            val wasMerged = !merged.equals(trimmed, ignoreCase = true)
+            if (!wasMerged && isGenericShiftPlaceholder(trimmed)) continue
+            val norm = normalizeUnitToken(merged)
+            if (norm.isNotEmpty() && (wasMerged || !isGenericShiftPlaceholder(norm))) {
+                candidates.add(norm)
+            }
+        }
         if (candidates.isEmpty()) return false
 
         val matchesHome = candidates.any { cand ->
@@ -476,10 +608,13 @@ internal object ShiftDomainUtils {
         return !matchesHome
     }
 
+    fun isOtherLocation(homeUnitRaw: String, vararg candidatesRaw: String): Boolean =
+        isOtherLocation(homeUnitRaw, emptyMap(), *candidatesRaw)
+
     fun isOtherLocation(context: Context, vararg candidatesRaw: String): Boolean {
         if (!DemoModeHelper.isHighlightOtherLocationEnabled(context)) return false
         val homeUnitRaw = DemoModeHelper.resolveHomeUnitName(context)
-        return isOtherLocation(homeUnitRaw, *candidatesRaw)
+        return isOtherLocation(homeUnitRaw, getUnitMergeMap(context), *candidatesRaw)
     }
 
     fun resolvePeriodAnchorMonday(context: Context): LocalDate {
@@ -717,6 +852,11 @@ internal object ShiftDomainUtils {
             .toDoubleOrNull()
             ?.takeIf { it > 0.0 && it.isFinite() }
 
+    fun parseNonNegativeDecimal(raw: String?, maxValue: Double = Double.MAX_VALUE): Double? =
+        raw.orEmpty().trim().replace(" ", "").replace(",", ".")
+            .toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it >= 0.0 && it <= maxValue }
+
     fun sharedSchedulesDir(context: Context): File =
         File(context.applicationContext.cacheDir, "shared_schedules").apply { mkdirs() }
 
@@ -878,6 +1018,52 @@ internal object ShiftDomainUtils {
             lower.contains("unexpected") ||
             lower.contains("partial absence") ||
             lower.contains("sick")
+    }
+
+    fun compactAbsenceCellLabel(
+        context: Context,
+        rawTitle: String,
+        hasTimeRange: Boolean = false,
+        isSpan: Boolean = false
+    ): String {
+        val base = stripAnyAbsenceTimePrefix(rawTitle)
+            .replace(ABSENCE_VERBOSE_SUFFIX_REGEX, "")
+            .trim()
+            .trimEnd(',', ';', '-', '–')
+            .trim()
+        if (base.isEmpty()) return rawTitle.trim()
+        val lower = base.lowercase()
+        val en = DemoModeHelper.isEnglish(context)
+        if (isSpan) {
+            if (!en) return base
+            return when {
+                lower.startsWith("vuosiloma") -> DemoModeHelper.str(context, R.string.absence_span_annual_leave)
+                lower.startsWith("talviloma") -> DemoModeHelper.str(context, R.string.absence_span_winter_leave)
+                lower.startsWith("kesäloma") -> DemoModeHelper.str(context, R.string.absence_span_summer_leave)
+                lower.startsWith("säästövapaa") -> DemoModeHelper.str(context, R.string.absence_span_saved_leave)
+                lower.startsWith("saldovapaa") -> DemoModeHelper.str(context, R.string.absence_span_flex_leave)
+                lower.startsWith("isyysvapaa") -> DemoModeHelper.str(context, R.string.absence_span_paternity_leave)
+                lower.startsWith("vanhempainvapaa") -> DemoModeHelper.str(context, R.string.absence_span_parental_leave)
+                lower.startsWith("hoitovapaa") -> DemoModeHelper.str(context, R.string.absence_span_care_leave)
+                lower.startsWith("sairaus") -> DemoModeHelper.str(context, R.string.archive_absence_sick)
+                lower.startsWith("osapoissa") -> DemoModeHelper.str(context, R.string.absence_span_partial)
+                lower.startsWith("muu poissa") -> DemoModeHelper.str(context, R.string.absence_span_other)
+                lower.startsWith("koulutus") -> DemoModeHelper.str(context, R.string.absence_short_training)
+                lower.startsWith("loma") -> DemoModeHelper.str(context, R.string.cal_sync_leave_default)
+                else -> base
+            }
+        }
+        return when {
+            lower.startsWith("osapoissa") || lower.startsWith("partial") -> DemoModeHelper.str(context, R.string.absence_short_partial)
+            lower.startsWith("sairaus") || lower.startsWith("sick") -> DemoModeHelper.str(context, R.string.absence_short_sick)
+            lower.startsWith("muu poissa") || lower.startsWith("other absence") -> DemoModeHelper.str(context, R.string.archive_absence_other)
+            lower.startsWith("vuosiloma") || lower.startsWith("annual leave") -> DemoModeHelper.str(context, R.string.absence_short_annual_leave)
+            lower.startsWith("talviloma") || lower.startsWith("kesäloma") -> if (en) DemoModeHelper.str(context, R.string.cal_sync_leave_default) else base.substringBefore(",").trim()
+            lower.startsWith("koulutus") -> DemoModeHelper.str(context, R.string.absence_short_training)
+            lower.startsWith("loma") || lower.startsWith("vacation") || lower.startsWith("leave") -> DemoModeHelper.str(context, R.string.cal_sync_leave_default)
+            base.contains(",") -> base.substringBefore(",").trim().ifEmpty { base }
+            else -> if (hasTimeRange && base.length > 10) base.take(9) + "…" else base
+        }
     }
 
     fun compactAbsenceCellLabel(

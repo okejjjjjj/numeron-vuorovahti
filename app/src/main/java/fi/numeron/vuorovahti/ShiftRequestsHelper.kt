@@ -1,12 +1,25 @@
 package fi.numeron.vuorovahti
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 import java.time.LocalDate
 
 /**
  * Keskitetty apuluokka käyttäjän toiveiden (active + old) lataamiseen välimuistista,
  * yhdistämiseen kalenteripäivien merkintöihin sekä viikkotason suodatukseen.
  */
+data class RequestTemplate(
+    val id: String,
+    val name: String,
+    val typeId: Int,
+    val typeLabel: String,
+    val isFullDay: Boolean,
+    val timeFrom: String,
+    val timeTo: String,
+    val info: String
+)
+
 object ShiftRequestsHelper {
 
     private val distinctCacheLock = Any()
@@ -174,5 +187,82 @@ object ShiftRequestsHelper {
             }
         }
         return merged
+    }
+
+    private const val MAX_REQUEST_TEMPLATES = 12
+
+    internal fun serializeTemplatesPure(templates: List<RequestTemplate>): String {
+        val arr = JSONArray()
+        for (t in templates.take(MAX_REQUEST_TEMPLATES)) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", t.id)
+                    put("name", t.name)
+                    put("typeId", t.typeId)
+                    put("typeLabel", t.typeLabel)
+                    put("isFullDay", t.isFullDay)
+                    put("timeFrom", t.timeFrom)
+                    put("timeTo", t.timeTo)
+                    put("info", t.info)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    internal fun parseTemplatesPure(raw: String?): List<RequestTemplate> {
+        val s = raw.orEmpty().trim()
+        if (s.isEmpty()) return emptyList()
+        return try {
+            val arr = JSONArray(s)
+            val out = ArrayList<RequestTemplate>(arr.length())
+            val seen = HashSet<String>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id", "").trim()
+                val name = o.optString("name", "").trim()
+                val typeId = o.optInt("typeId", -1)
+                if (id.isEmpty() || name.isEmpty() || typeId <= 0 || !seen.add(id)) continue
+                out.add(
+                    RequestTemplate(
+                        id = id,
+                        name = name,
+                        typeId = typeId,
+                        typeLabel = o.optString("typeLabel", "").trim(),
+                        isFullDay = o.optBoolean("isFullDay", true),
+                        timeFrom = o.optString("timeFrom", "08:00").trim().ifEmpty { "08:00" },
+                        timeTo = o.optString("timeTo", "16:00").trim().ifEmpty { "16:00" },
+                        info = o.optString("info", "").trim()
+                    )
+                )
+            }
+            out.take(MAX_REQUEST_TEMPLATES)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun getTemplates(context: Context): List<RequestTemplate> {
+        val key = ShiftDomainUtils.demoScopedPrefKey(context, PrefKeys.REQUEST_TEMPLATES_JSON)
+        return parseTemplatesPure(context.numeronPrefs().getString(key, null))
+    }
+
+    fun saveTemplate(context: Context, template: RequestTemplate) {
+        val existing = getTemplates(context).filterNot { it.id == template.id }
+        val updated = (listOf(template) + existing).take(MAX_REQUEST_TEMPLATES)
+        val key = ShiftDomainUtils.demoScopedPrefKey(context, PrefKeys.REQUEST_TEMPLATES_JSON)
+        context.numeronPrefs().edit().putString(key, serializeTemplatesPure(updated)).apply()
+    }
+
+    fun deleteTemplate(context: Context, templateId: String) {
+        val updated = getTemplates(context).filterNot { it.id == templateId }
+        val key = ShiftDomainUtils.demoScopedPrefKey(context, PrefKeys.REQUEST_TEMPLATES_JSON)
+        val editor = context.numeronPrefs().edit()
+        if (updated.isEmpty()) {
+            editor.remove(key)
+        } else {
+            editor.putString(key, serializeTemplatesPure(updated))
+        }
+        editor.apply()
     }
 }

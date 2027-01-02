@@ -78,7 +78,8 @@ object YearlyReportHelper {
         val funStats: YearlyFunStatsHelper.YearlyFunStats? = null,
         val extras: YearlyReportExtrasHelper.YearlyExtrasData? = null,
         val holidayMedals: List<HolidayMedalHelper.HolidayMedal> = emptyList(),
-        val insights: YearlyInsightsHelper.YearlyInsightsData? = null
+        val insights: YearlyInsightsHelper.YearlyInsightsData? = null,
+        val hourlyMinutes: IntArray? = null
     )
 
     private fun shiftKindLabel(context: Context, kind: ShiftDomainUtils.ShiftCategory): String {
@@ -89,7 +90,12 @@ object YearlyReportHelper {
         }
     }
 
-    fun computeReport(context: Context, year: Int, includeComparison: Boolean = true): YearlyReportData {
+    fun computeReport(
+        context: Context,
+        year: Int,
+        includeComparison: Boolean = true,
+        includeHourlyClock: Boolean = false
+    ): YearlyReportData {
         val isDemo = DemoModeHelper.isDemoEnabled(context)
         val demoShifts by lazy { if (isDemo) DemoModeHelper.generateDemoWorkShifts(context) else emptyList() }
         val fallbackShifts by lazy { if (!isDemo) CalendarSyncHelper.loadCachedShifts(context).orEmpty() else emptyList() }
@@ -134,9 +140,10 @@ object YearlyReportHelper {
         for (day in allDays.values) {
             for (sh in day.shifts) {
                 val locTrim = sh.location.trim()
-                if (locTrim.isEmpty() || ShiftDomainUtils.isGenericShiftPlaceholder(locTrim)) continue
+                if (locTrim.isEmpty()) continue
                 val mergedU = resolveMergedUnit(locTrim, unitMergeMap)
-                if (mergedU.isNotEmpty() && !ShiftDomainUtils.isGenericShiftPlaceholder(mergedU)) {
+                val wasMerged = !mergedU.equals(locTrim, ignoreCase = true)
+                if (mergedU.isNotEmpty() && (wasMerged || !ShiftDomainUtils.isGenericShiftPlaceholder(mergedU))) {
                     realUnitFreq[mergedU] = (realUnitFreq[mergedU] ?: 0) + 1
                     realUnitTotal++
                 }
@@ -146,7 +153,7 @@ object YearlyReportHelper {
         val resolvedFallbackUnit = when {
             homeUnitPref.isNotEmpty() -> {
                 realUnitFreq.entries
-                    .filter { (u, _) -> !ShiftDomainUtils.isOtherLocation(homeUnitPref, u) }
+                    .filter { (u, _) -> !ShiftDomainUtils.isOtherLocation(homeUnitPref, unitMergeMap, u) }
                     .maxByOrNull { it.value }
                     ?.key
                     ?: homeUnitFallback
@@ -197,10 +204,13 @@ object YearlyReportHelper {
                         bundledMins += partMins
                         totalMinutes += partMins
 
-                        val cleanPartLoc = part.location.trim().takeUnless {
-                            it.isEmpty() || ShiftDomainUtils.isGenericShiftPlaceholder(it)
+                        val rawPartLoc = part.location.trim()
+                        val mergedPartLoc = if (rawPartLoc.isNotEmpty()) resolveMergedUnit(rawPartLoc, unitMergeMap) else ""
+                        val wasPartMerged = rawPartLoc.isNotEmpty() && !mergedPartLoc.equals(rawPartLoc, ignoreCase = true)
+                        val cleanPartLoc = mergedPartLoc.takeUnless {
+                            it.isEmpty() || (!wasPartMerged && ShiftDomainUtils.isGenericShiftPlaceholder(it))
                         }
-                        val unitRaw = resolveMergedUnit(cleanPartLoc ?: resolvedFallbackUnit, unitMergeMap)
+                        val unitRaw = cleanPartLoc ?: resolveMergedUnit(resolvedFallbackUnit, unitMergeMap)
                         unitDates.getOrPut(unitRaw) { LinkedHashSet() }.add(date)
                         unitMinutes[unitRaw] = (unitMinutes[unitRaw] ?: 0) + partMins
                         val dMap = dayUnitMinutes.getOrPut(date) { LinkedHashMap() }
@@ -263,6 +273,21 @@ object YearlyReportHelper {
             )
         }.sortedWith(compareByDescending<UnitStats> { it.workedDays }.thenByDescending { it.totalMinutes })
 
+        val prevReport = if (includeComparison && workedDates.isNotEmpty()) {
+            computeReport(context, year - 1, includeComparison = false)
+        } else {
+            null
+        }
+        val primaryUnitShifts = units.firstOrNull()?.shiftCount ?: 0
+        val otherUnitShiftsCount = (totalShifts - primaryUnitShifts).coerceAtLeast(0)
+        val totalCommuteKmForProfile = units.sumOf { u ->
+            val oneWay = commuteKmMapForDays[u.unitName] ?: 0.0
+            if (oneWay > 0.0 && u.commuteDays > 0) oneWay * 2.0 * u.commuteDays else 0.0
+        }
+        val prevProfileKind = prevReport?.funStats
+            ?.takeIf { it.profileState == YearlyFunStatsHelper.ProfileReadiness.READY }
+            ?.profileKind
+
         val funStats = YearlyFunStatsHelper.compute(
             context = context,
             year = year,
@@ -272,14 +297,11 @@ object YearlyReportHelper {
             morningCount = morningCount,
             eveningCount = eveningCount,
             nightCount = nightCount,
-            unitsCount = units.size
+            unitsCount = units.size,
+            otherUnitShiftsCount = otherUnitShiftsCount,
+            totalCommuteKm = totalCommuteKmForProfile,
+            prevProfileKind = prevProfileKind
         )
-
-        val prevReport = if (includeComparison && workedDates.isNotEmpty()) {
-            computeReport(context, year - 1, includeComparison = false)
-        } else {
-            null
-        }
         val extras = YearlyReportExtrasHelper.computeExtras(
             context = context,
             year = year,
@@ -320,6 +342,11 @@ object YearlyReportHelper {
         } else {
             null
         }
+        val hourlyMinutes = when {
+            insights != null -> insights.hourlyMinutes
+            includeHourlyClock -> YearlyInsightsHelper.computeHourlyMinutes(allDays, year)
+            else -> null
+        }
 
         return YearlyReportData(
             year = year,
@@ -339,7 +366,8 @@ object YearlyReportHelper {
             funStats = funStats,
             extras = extras,
             holidayMedals = holidayMedals,
-            insights = insights
+            insights = insights,
+            hourlyMinutes = hourlyMinutes
         )
     }
 
@@ -417,27 +445,30 @@ object YearlyReportHelper {
         }
     }
 
-    internal fun formatCommuteTaxRate(en: Boolean, year: Int = LocalDate.now().year): String =
-        formatCommuteTaxRate(computeCommuteTaxEstimate(0.0, year), en)
+    internal fun formatCommuteTaxRate(context: Context, est: CommuteTaxEstimate): String {
+        val en = DemoModeHelper.isEnglish(context)
+        val rate = "${ShiftDomainUtils.formatDecimal(est.ratePerKmEur, en, decimals = 2)} €/km"
+        return if (est.isRatePreliminary) {
+            DemoModeHelper.str(context, R.string.commute_tax_rate_est, rate)
+        } else {
+            rate
+        }
+    }
 
-    internal fun formatCommuteTaxStatusLine(est: CommuteTaxEstimate, en: Boolean): String {
+    internal fun formatCommuteTaxStatusLine(context: Context, est: CommuteTaxEstimate): String {
+        val en = DemoModeHelper.isEnglish(context)
         val dedStr = ShiftDomainUtils.formatDecimal(est.deductibleEur, en, decimals = 0)
         return if (est.deductibleAmountEur > 0.0) {
             val netStr = ShiftAllowanceHelper.formatEuros(est.deductibleAmountEur, en)
-            if (en) {
-                "Deductible: $netStr ($dedStr € threshold)"
-            } else {
-                "Vähennettävä osuus: $netStr (omavastuu $dedStr €)"
-            }
+            DemoModeHelper.str(context, R.string.commute_tax_deductible_line, netStr, dedStr)
         } else {
             val remStr = ShiftAllowanceHelper.formatEuros(est.remainingToDeductibleEur, en)
-            if (en) {
-                "Below $dedStr € threshold ($remStr short)"
-            } else {
-                "Alle $dedStr € omavastuun (puuttuu $remStr)"
-            }
+            DemoModeHelper.str(context, R.string.commute_tax_below_threshold_line, dedStr, remStr)
         }
     }
+
+    internal fun formatCommuteTaxRate(en: Boolean, year: Int = LocalDate.now().year): String =
+        formatCommuteTaxRate(computeCommuteTaxEstimate(0.0, year), en)
 
     private fun mergePrefKey(context: Context): String =
         ShiftDomainUtils.demoScopedPrefKey(context, PREF_UNIT_MERGE_MAP)
@@ -445,37 +476,11 @@ object YearlyReportHelper {
     private fun commutePrefKey(context: Context): String =
         ShiftDomainUtils.demoScopedPrefKey(context, PREF_UNIT_COMMUTE_KM)
 
-    fun getUnitMergeMap(context: Context): Map<String, String> {
-        val raw = context.numeronPrefs().getString(mergePrefKey(context), "").orEmpty().trim()
-        if (raw.isEmpty()) return emptyMap()
-        val result = LinkedHashMap<String, String>()
-        try {
-            val obj = JSONObject(raw)
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next().trim()
-                val v = obj.optString(k, "").trim()
-                if (k.isNotEmpty() && v.isNotEmpty() && k != v) {
-                    result[k] = v
-                }
-            }
-        } catch (_: Exception) {
-        }
-        return result
-    }
+    fun getUnitMergeMap(context: Context): Map<String, String> =
+        ShiftDomainUtils.getUnitMergeMap(context)
 
-    fun resolveMergedUnit(rawUnit: String, mergeMap: Map<String, String>): String {
-        var cur = rawUnit.trim()
-        val visited = HashSet<String>()
-        var steps = 0
-        while (steps < 8 && cur.isNotEmpty()) {
-            val next = mergeMap[cur] ?: break
-            if (next == cur || !visited.add(cur)) break
-            cur = next
-            steps++
-        }
-        return cur
-    }
+    fun resolveMergedUnit(rawUnit: String, mergeMap: Map<String, String>): String =
+        ShiftDomainUtils.resolveMergedUnitName(rawUnit, mergeMap)
 
     private fun saveUnitMergeMap(context: Context, map: Map<String, String>) {
         val obj = JSONObject()
@@ -491,6 +496,7 @@ object YearlyReportHelper {
             editor.putString(mergePrefKey(context), obj.toString())
         }
         editor.apply()
+        ShiftDomainUtils.invalidateUnitMergeCache()
         HolidayMedalHelper.invalidateCache()
     }
 
@@ -1033,16 +1039,9 @@ object YearlyReportHelper {
         val maxScrollH = (context.resources.displayMetrics.heightPixels * 0.68f)
             .toInt()
             .coerceAtLeast(context.dp(300))
-        val scroll = object : ScrollView(context) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val cappedHSpec = MeasureSpec.makeMeasureSpec(maxScrollH, MeasureSpec.AT_MOST)
-                super.onMeasure(widthMeasureSpec, cappedHSpec)
-            }
-        }.apply {
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        val scroll = UiStyleHelper.createMaxHeightScrollView(context, maxScrollH, contentHost).apply {
             clipChildren = true
             clipToPadding = true
-            addView(contentHost)
         }
         scrollRef = scroll
 
@@ -1058,14 +1057,20 @@ object YearlyReportHelper {
         val reportCache = HashMap<Int, YearlyReportData>()
         var lockedScrollMinH = 0
         val animationsEnabled = UiStyleHelper.areAnimationsEnabled(context)
+        val initialUnitMergeVer = ShiftDomainUtils.unitMergeVersion
 
         dialog.setOnDismissListener {
             yearFetchJob?.cancel()
             availableYearsJob?.cancel()
             contentHost.animate().cancel()
             yearTitleTv.animate().cancel()
+            if (ShiftDomainUtils.unitMergeVersion != initialUnitMergeVer) {
+                mainAct?.refreshAfterUnitMergeChange()
+            }
         }
         var refreshYear: (() -> Unit)? = null
+        var jumpToPrevYearRef: ((Int) -> Unit)? = null
+        var refreshEarlyYearPrevBtn: (() -> Unit)? = null
 
         fun bindReport(report: YearlyReportData) {
             currentReport = report
@@ -1074,6 +1079,59 @@ object YearlyReportHelper {
             btnShareCard.isEnabled = report.totalShifts > 0
             btnShareCard.alpha = if (report.totalShifts > 0) 1f else 0.55f
             contentHost.removeAllViews()
+            refreshEarlyYearPrevBtn = null
+
+            // 0. VUODEN PROFIILI / ALKUVUODEN MYSTEERIKORTTI YLIMMÄKSI
+            var mysteryPrevYearHandled = false
+            report.funStats?.let { topStats ->
+                if (report.totalShifts > 0) {
+                    val topProfileView = if (topStats.profileState == YearlyFunStatsHelper.ProfileReadiness.READY) {
+                        val commuteKmNow = report.extras?.commuteTotalKm ?: topStats.totalCommuteKm
+                        val extraText = YearlyFunStatsHelper.buildProfileExtraSummary(context, topStats, commuteKmNow)
+                        YearlyFunStatsHelper.createProfileCardView(
+                            context = context,
+                            kind = topStats.profileKind,
+                            metric1 = topStats.profileMetric1,
+                            metric2 = topStats.profileMetric2,
+                            animEnabled = animationsEnabled,
+                            kickerOverride = DemoModeHelper.str(context, R.string.yearly_profile_kicker_year, report.year),
+                            extraSummary = extraText
+                        )
+                    } else {
+                        if (topStats.profileState == YearlyFunStatsHelper.ProfileReadiness.EARLY_YEAR) {
+                            mysteryPrevYearHandled = true
+                        }
+                        YearlyFunStatsHelper.createMysteryProfileCardView(
+                            context = context,
+                            year = report.year,
+                            state = topStats.profileState,
+                            totalShifts = report.totalShifts,
+                            animEnabled = animationsEnabled,
+                            prevYearButtonOut = { btnPrevQuick ->
+                                fun syncMysteryPrevBtn() {
+                                    val prevY = availableYears.lastOrNull { it < report.year }
+                                    if (prevY != null) {
+                                        btnPrevQuick.text = DemoModeHelper.str(context, R.string.yearly_view_prev_year_btn, prevY)
+                                        btnPrevQuick.visibility = View.VISIBLE
+                                        btnPrevQuick.setOnClickListener {
+                                            UiStyleHelper.performTickHaptic(it)
+                                            jumpToPrevYearRef?.invoke(prevY)
+                                        }
+                                    } else {
+                                        btnPrevQuick.visibility = View.GONE
+                                    }
+                                }
+                                syncMysteryPrevBtn()
+                                refreshEarlyYearPrevBtn = ::syncMysteryPrevBtn
+                            }
+                        )
+                    }
+                    contentHost.addView(
+                        topProfileView,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) }
+                    )
+                }
+            }
 
             val hoursStr = ShiftDomainUtils.formatHoursDecimal(report.totalMinutes, en)
             val (heroInfoBg, heroInfoBd, heroInfoFg) = UiStyleHelper.infoColors(context)
@@ -1106,7 +1164,11 @@ object YearlyReportHelper {
             )
             heroTopRow.addView(
                 TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.yearly_hero_months_pill, report.coveredMonths)
+                    text = if (report.year == currentYear) {
+                        DemoModeHelper.str(context, R.string.yearly_hero_months_pill_in_progress, report.coveredMonths)
+                    } else {
+                        DemoModeHelper.str(context, R.string.yearly_hero_months_pill, report.coveredMonths)
+                    }
                     setTextColor(UiStyleHelper.parseColorCached(heroInfoFg))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                     setTypeface(typeface, Typeface.BOLD)
@@ -1193,6 +1255,57 @@ object YearlyReportHelper {
                 heroSummaryCard,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) }
             )
+
+            val isEarlyCurrentYear = !mysteryPrevYearHandled &&
+                report.year == currentYear &&
+                (report.coveredMonths <= 2 || LocalDate.now().monthValue <= 2)
+            if (isEarlyCurrentYear) {
+                val inProgCard = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.hairlineBg(context, heroInfoBg, 14f, heroInfoBd)
+                    setPadding(context.dp(12), context.dp(10), context.dp(10), context.dp(10))
+                }
+                inProgCard.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.yearly_in_progress_banner, report.year)
+                        setTextColor(UiStyleHelper.parseColorCached(heroInfoFg))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
+                        setLineSpacing(0f, 1.18f)
+                    },
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(8) }
+                )
+                val btnPrevYearQuick = TextView(context).apply {
+                    setTextColor(UiStyleHelper.parseColorCached(heroInfoFg))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    background = UiStyleHelper.rippleHairlineBg(context, btnBg, 99f, strokeHex = heroInfoBd)
+                    setPadding(context.dp(10), context.dp(5), context.dp(10), context.dp(5))
+                    maxLines = 1
+                    visibility = View.GONE
+                    UiStyleHelper.applyTabularNums(this)
+                }
+                fun syncPrevYearQuickBtn() {
+                    val prevY = availableYears.lastOrNull { it < report.year }
+                    if (prevY != null) {
+                        btnPrevYearQuick.text = DemoModeHelper.str(context, R.string.yearly_view_prev_year_btn, prevY)
+                        btnPrevYearQuick.visibility = View.VISIBLE
+                        btnPrevYearQuick.setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            jumpToPrevYearRef?.invoke(prevY)
+                        }
+                    } else {
+                        btnPrevYearQuick.visibility = View.GONE
+                    }
+                }
+                syncPrevYearQuickBtn()
+                refreshEarlyYearPrevBtn = ::syncPrevYearQuickBtn
+                inProgCard.addView(btnPrevYearQuick)
+                contentHost.addView(
+                    inProgCard,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) }
+                )
+            }
 
             val savedBaseUrl = UrlNormalizer.getSavedBaseUrl(context)
             if (!DemoModeHelper.isDemoEnabled(context) && report.missingMonths.isNotEmpty() && savedBaseUrl.isNotBlank()) {
@@ -1520,8 +1633,8 @@ object YearlyReportHelper {
                     val grandKmStr = formatKm(grandTotalKm, en)
                     val taxEst = computeCommuteTaxEstimate(grandTotalKm, report.year)
                     val grossEurStr = ShiftAllowanceHelper.formatEuros(taxEst.grossEur, en)
-                    val rateStr = formatCommuteTaxRate(taxEst, en)
-                    val taxStatusLine = formatCommuteTaxStatusLine(taxEst, en)
+                    val rateStr = formatCommuteTaxRate(context, taxEst)
+                    val taxStatusLine = formatCommuteTaxStatusLine(context, taxEst)
                     val (taxBg, taxBd, taxFg) = UiStyleHelper.infoColors(context)
                     val taxFgCol = UiStyleHelper.parseColorCached(taxFg)
                     val taxStatusCol = if (taxEst.deductibleAmountEur > 0.0) {
@@ -1610,7 +1723,7 @@ object YearlyReportHelper {
                         taxBox,
                         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(8) }
                     )
-                    contentHost.addView(commuteBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
+                    contentHost.addView(commuteBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
                 }
             } else {
                 contentHost.addView(
@@ -1639,7 +1752,11 @@ object YearlyReportHelper {
                     val funCommuteMap = getUnitCommuteKmMap(context)
                     val funCommuteKm = report.units.sumOf { u ->
                         val oneWay = funCommuteMap[u.unitName] ?: 0.0
-                        u.workedDays * 2.0 * oneWay
+                        u.commuteDays * 2.0 * oneWay
+                    }
+                    val funCommuteDays = report.units.sumOf { u ->
+                        val oneWay = funCommuteMap[u.unitName] ?: 0.0
+                        if (oneWay > 0.0) u.commuteDays else 0
                     }
                     YearlyFunStatsHelper.appendFunStatsSection(
                         context = context,
@@ -1647,19 +1764,13 @@ object YearlyReportHelper {
                         stats = stats,
                         totalCommuteKm = funCommuteKm,
                         holidayMedals = report.holidayMedals,
-                        onOpenCalendarHighlight = navigateHighlightFromReport
+                        onOpenCalendarHighlight = navigateHighlightFromReport,
+                        commuteDays = funCommuteDays,
+                        unitNames = report.units.map { it.unitName }
                     )
                 }
             }
 
-            contentHost.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.yearly_cache_hint)
-                    setTextColor(mutedColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setPadding(0, context.dp(2), 0, context.dp(8))
-                }
-            )
         }
 
         fun animateYearTitle(newYearText: String, slideDirection: Int) {
@@ -1874,41 +1985,47 @@ object YearlyReportHelper {
             btnNext.alpha = if (canNext) 1f else 0.32f
         }
 
-        btnPrev = Button(context).apply {
-            text = "◀"
-            setTextColor(primaryColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+        btnPrev = UiStyleHelper.createSheetNavArrowButton(context, "◀", textSizeSp = 14f) {
+            val prevYear = availableYears.lastOrNull { y -> y < selectedYear } ?: return@createSheetNavArrowButton
+            UiStyleHelper.performTickHaptic(it)
+            selectedYear = prevYear
+            updateYearNavButtons()
+            renderYear(slideDirection = -1)
+        }.apply {
             isEnabled = false
             alpha = 0.32f
-            setOnClickListener {
-                val prevYear = availableYears.lastOrNull { it < selectedYear } ?: return@setOnClickListener
-                UiStyleHelper.performTickHaptic(it)
-                selectedYear = prevYear
-                updateYearNavButtons()
-                renderYear(slideDirection = -1)
-            }
         }
-        btnNext = Button(context).apply {
-            text = "▶"
-            setTextColor(primaryColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+        btnNext = UiStyleHelper.createSheetNavArrowButton(context, "▶", textSizeSp = 14f) {
+            val nextYear = availableYears.firstOrNull { y -> y > selectedYear && y <= currentYear } ?: return@createSheetNavArrowButton
+            UiStyleHelper.performTickHaptic(it)
+            selectedYear = nextYear
+            updateYearNavButtons()
+            renderYear(slideDirection = 1)
+        }.apply {
             isEnabled = false
             alpha = 0.32f
-            setOnClickListener {
-                val nextYear = availableYears.firstOrNull { it > selectedYear && it <= currentYear } ?: return@setOnClickListener
-                UiStyleHelper.performTickHaptic(it)
-                selectedYear = nextYear
-                updateYearNavButtons()
-                renderYear(slideDirection = 1)
-            }
         }
         yearRow.addView(btnPrev, LayoutParams(context.dp(44), context.dp(36)))
         yearRow.addView(yearTitleTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         yearRow.addView(btnNext, LayoutParams(context.dp(44), context.dp(36)))
         root.addView(yearRow)
-        root.addView(UiStyleHelper.wrapScrollWithTopEdgeFade(context, scroll), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val yearSwipeHost = UiStyleHelper.HorizontalSwipeFrameLayout(context) { dir ->
+            val targetYr = if (dir < 0) {
+                availableYears.lastOrNull { it < selectedYear }
+            } else {
+                availableYears.firstOrNull { it > selectedYear && it <= currentYear }
+            }
+            if (targetYr == null) return@HorizontalSwipeFrameLayout false
+            selectedYear = targetYr
+            updateYearNavButtons()
+            renderYear(slideDirection = dir)
+            true
+        }
+        yearSwipeHost.addView(
+            UiStyleHelper.wrapScrollWithTopEdgeFade(context, scroll),
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        root.addView(yearSwipeHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         btnPdf.setOnClickListener {
             val rep = currentReport ?: return@setOnClickListener
@@ -1929,6 +2046,13 @@ object YearlyReportHelper {
             LayoutParams(LayoutParams.MATCH_PARENT, context.dp(40)).apply { topMargin = context.dp(4) }
         )
 
+        jumpToPrevYearRef = { targetYr ->
+            if (targetYr != selectedYear) {
+                selectedYear = targetYr
+                updateYearNavButtons()
+                renderYear(slideDirection = -1)
+            }
+        }
         refreshYear = {
             reportCache.clear()
             renderYear(slideDirection = 0, forceRecompute = true)
@@ -1947,6 +2071,7 @@ object YearlyReportHelper {
                 if (dialog.isShowing) {
                     availableYears = years
                     updateYearNavButtons()
+                    refreshEarlyYearPrevBtn?.invoke()
                 }
             }
         }

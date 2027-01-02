@@ -143,13 +143,13 @@ object CalendarSyncHelper {
 
     private fun isVacationLeaveShift(shift: WorkShift): Boolean = ShiftDomainUtils.isVacationLeave(shift)
 
-    private fun normalizeLeaveTitle(rawTitle: String, en: Boolean): String {
+    private fun normalizeLeaveTitle(context: Context, rawTitle: String): String {
         val trimmed = rawTitle.trim()
         return if (
             trimmed.equals("vuosiloma, ennalta tiedetty", ignoreCase = true) ||
                 trimmed.startsWith("vuosiloma, ennalta tiedetty", ignoreCase = true)
         ) {
-            if (en) "Leave" else "Loma"
+            DemoModeHelper.str(context, R.string.cal_sync_leave_default)
         } else {
             trimmed
         }
@@ -365,7 +365,7 @@ object CalendarSyncHelper {
             } else {
                 shift.end.atZone(systemZone).toInstant().toEpochMilli()
             }
-            val effectiveBaseTitle = if (shift.isAllDayLeave) normalizeLeaveTitle(shift.title, DemoModeHelper.isEnglish(context)) else shift.title
+            val effectiveBaseTitle = if (shift.isAllDayLeave) normalizeLeaveTitle(context, shift.title) else shift.title
             PreparedShift(
                 shift = shift,
                 newStartMs = newStartMs,
@@ -843,7 +843,7 @@ object CalendarSyncHelper {
                 }
                 list.add(
                     WorkShift(
-                        title = obj.optString("title", if (DemoModeHelper.isEnglish(appCtx)) "Shift" else "Työvuoro"),
+                        title = obj.optString("title", DemoModeHelper.str(appCtx, R.string.cal_sync_shift_default)),
                         start = startDt,
                         end = endDt,
                         isAllDayLeave = isAllDay,

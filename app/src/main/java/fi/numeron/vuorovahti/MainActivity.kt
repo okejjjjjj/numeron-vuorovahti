@@ -86,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bannerPastFetchText: TextView
     private lateinit var bannerPastFetchCancel: TextView
     private var pastFetchBannerListener: ((ShiftSyncCoordinator.PastFetchUiState) -> Unit)? = null
+    private var lastPastFetchBannerStatus: ShiftSyncCoordinator.PastFetchStatus = ShiftSyncCoordinator.PastFetchStatus.IDLE
     private lateinit var btnNavStamp: Button
     private lateinit var btnNavRequests: Button
     private lateinit var btnNavShifts: Button
@@ -110,6 +111,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingSavedReqFilter: String? = null
     private var pendingOnboardingAfterBackupImport: Boolean = false
     private var pendingOnboardingAfterRecreate: Boolean = false
+    private var pendingOnboardingFromBackup: Boolean = false
 
     private val backupImportLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -192,12 +194,14 @@ class MainActivity : AppCompatActivity() {
                             pendingOnboardingAfterBackupImport = false
                             if (resumeOnboarding) {
                                 pendingOnboardingAfterRecreate = true
+                                pendingOnboardingFromBackup = true
                             }
                             if (!applyAppThemeColors()) {
                                 pendingOnboardingAfterRecreate = false
+                                pendingOnboardingFromBackup = false
                                 navigateToTab(currentTab)
                                 if (resumeOnboarding) {
-                                    openOnboardingWizard(startStep = 1)
+                                    openOnboardingWizard(startStep = 1, restoredFromBackup = true)
                                 }
                             }
                         } else {
@@ -276,6 +280,7 @@ class MainActivity : AppCompatActivity() {
         pendingSavedReqFilter = savedInstanceState?.getString("req_filter")
         val shouldRequestPermsAfterRecreate = savedInstanceState?.getBoolean("pending_perm_check", false) == true
         val shouldResumeOnboardingAfterRecreate = savedInstanceState?.getBoolean("pending_onboarding_after_recreate", false) == true
+        val shouldResumeOnboardingFromBackup = savedInstanceState?.getBoolean("pending_onboarding_from_backup", false) == true
         window.setBackgroundDrawable(ColorDrawable(UiStyleHelper.parseColorCached(UiStyleHelper.bgHex(this))))
         setContentView(R.layout.activity_main)
 
@@ -368,7 +373,7 @@ class MainActivity : AppCompatActivity() {
                     requestNeededPermissionsForSettings()
                 }
                 if (shouldResumeOnboardingAfterRecreate) {
-                    openOnboardingWizard(startStep = 1)
+                    openOnboardingWizard(startStep = 1, restoredFromBackup = shouldResumeOnboardingFromBackup)
                 } else {
                     maybeShowOnboardingOrDemoWelcome()
                 }
@@ -376,7 +381,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         scope.launch(Dispatchers.IO) {
+            // Lämmittää kriittiset tunnukset ja istuntoevästeet heti ensimmäistä verkkopyyntöä varten
             SecureCredentialManager.getUsername(this@MainActivity)
+            val savedBaseUrl = UrlNormalizer.getSavedBaseUrl(this@MainActivity)
+            if (savedBaseUrl.isNotBlank()) {
+                SessionCookieStore.getCookieHeader(this@MainActivity, savedBaseUrl)
+            }
+            // Lyhyt viive, jotta ensipiirto ja etusivun välimuistiluku eivät kilpaile levy-I/O:sta
+            delay(300L)
+            if (isFinishing || isDestroyed) return@launch
             PeriodBalanceManager.preload(this@MainActivity)
             DayNotesManager.preload(this@MainActivity)
             ShiftRequestsHelper.preload(this@MainActivity)
@@ -386,7 +399,7 @@ class MainActivity : AppCompatActivity() {
             NumeronCacheStore.getCurrentBulletinDeadlines(this@MainActivity)
             NumeronApiClient.preloadForgottenStampTemplateFromDisk(this@MainActivity)
             NumeronRequestsApi.preloadFormTemplatesFromDisk(this@MainActivity)
-            delay(1500L)
+            delay(1200L)
             if (!isFinishing && !isDestroyed) {
                 ShiftReminderReceiver.ensureBackgroundSyncScheduled(this@MainActivity)
                 ShiftReminderScheduler.scheduleShiftReminders(this@MainActivity)
@@ -407,6 +420,12 @@ class MainActivity : AppCompatActivity() {
         val openChanges = incoming?.getBooleanExtra("OPEN_CALENDAR_CHANGES", false) == true
         if (openChanges) {
             incoming?.removeExtra("OPEN_CALENDAR_CHANGES")
+        }
+        val openSalarySettings = incoming?.getBooleanExtra("OPEN_SALARY_SETTINGS", false) == true
+        val expandTaxCard = incoming?.getBooleanExtra("EXPAND_TAX_CARD", false) == true
+        if (openSalarySettings) {
+            incoming?.removeExtra("OPEN_SALARY_SETTINGS")
+            incoming?.removeExtra("EXPAND_TAX_CARD")
         }
         val openShiftsDateRaw = incoming?.getStringExtra("OPEN_SHIFTS_DATE")
         if (openShiftsDateRaw != null) {
@@ -430,6 +449,15 @@ class MainActivity : AppCompatActivity() {
 
         if (openChanges) {
             CalendarChangeTracker.showManageChangesDialog(this)
+        }
+    }
+
+    internal fun refreshAfterUnitMergeChange() {
+        nativeShiftsView?.renderCalendarGridIfChanged(forceRender = true)
+        val appCtx = applicationContext
+        AppCoroutines.launchIo {
+            ShiftWidgetProvider.updateAllWidgets(appCtx)
+            QuickStampTileService.requestTileUpdate(appCtx)
         }
     }
 
@@ -663,6 +691,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updatePastFetchBanner(state: ShiftSyncCoordinator.PastFetchUiState) {
+        val prevStatus = lastPastFetchBannerStatus
+        lastPastFetchBannerStatus = state.status
+        if (prevStatus == ShiftSyncCoordinator.PastFetchStatus.RUNNING &&
+            state.status == ShiftSyncCoordinator.PastFetchStatus.DONE
+        ) {
+            nativeShiftsView?.reloadFromCacheAfterPastFetch()
+        }
         if (state.status == ShiftSyncCoordinator.PastFetchStatus.RUNNING) {
             bannerPastFetch.visibility = View.VISIBLE
             bannerPastFetchCancel.text = DemoModeHelper.str(this, R.string.past_fetch_cancel_btn)
@@ -798,16 +833,6 @@ class MainActivity : AppCompatActivity() {
             isOnCurrentMonth = shiftsView?.isOnCurrentMonth() ?: true,
             reportYear = reportYear,
             onOpenSettings = { openSettingsToTab(0) },
-            onOpenSalarySettings = {
-                SalarySettingsSheet.show(this) {
-                    nativeShiftsView?.renderCalendarGridIfChanged(forceRender = true)
-                    val appCtx = applicationContext
-                    AppCoroutines.launchIo {
-                        ShiftWidgetProvider.updateAllWidgets(appCtx)
-                        QuickStampTileService.requestTileUpdate(appCtx)
-                    }
-                }
-            },
             onJumpToCurrentMonth = shiftsView?.let { sv -> { sv.jumpToCurrentMonth() } },
             onRefreshMonth = shiftsView?.let { sv -> { sv.loadMonth(forceNetwork = true, fromSwipe = false) } },
             onShareShifts = shiftsView?.let { sv -> { sv.openShareMenu() } },
@@ -817,17 +842,32 @@ class MainActivity : AppCompatActivity() {
             onManualSync = { startCalendarSync() },
             onManageChanges = {
                 CalendarChangeTracker.showManageChangesDialog(this) {
-                    nativeShiftsView?.renderCalendarGridIfChanged(forceRender = true)
+                    if (DemoModeHelper.isDemoEnabled(this)) {
+                        nativeShiftsView?.loadMonth(forceNetwork = false, fromSwipe = false)
+                    } else {
+                        nativeShiftsView?.renderCalendarGridIfChanged(forceRender = true)
+                    }
                 }
             }
         )
     }
 
-    internal fun openSettingsToTab(initialTabIndex: Int = 0) {
+    internal fun openSettingsToTab(
+        initialTabIndex: Int = 0,
+        scrollToPastFetch: Boolean = false
+    ) {
         SettingsDialogHelper.showSettingsDialog(
             context = this,
             onManualSync = { startCalendarSync() },
-            onManageChanges = { CalendarChangeTracker.showManageChangesDialog(this) },
+            onManageChanges = {
+                CalendarChangeTracker.showManageChangesDialog(this) {
+                    if (DemoModeHelper.isDemoEnabled(this)) {
+                        nativeShiftsView?.loadMonth(forceNetwork = false, fromSwipe = false)
+                    } else {
+                        nativeShiftsView?.renderCalendarGridIfChanged(forceRender = true)
+                    }
+                }
+            },
             onTestNotification = { mins, livePill -> triggerTestReminderNotification(mins, livePill) },
             onBulletinsChanged = { nativeStampView?.refreshBulletinsDisplay() },
             onImportBackup = {
@@ -838,6 +878,7 @@ class MainActivity : AppCompatActivity() {
                 openOnboardingWizard(startStep = 0)
             },
             initialTabIndex = initialTabIndex,
+            scrollToPastFetch = scrollToPastFetch,
             onSaved = {
                 val appCtx = applicationContext
                 AppCoroutines.launchIo {
@@ -1216,10 +1257,11 @@ class MainActivity : AppCompatActivity() {
         maybeShowDemoWelcomeCard()
     }
 
-    internal fun openOnboardingWizard(startStep: Int = 0) {
+    internal fun openOnboardingWizard(startStep: Int = 0, restoredFromBackup: Boolean = false) {
         OnboardingWizardDialog.show(
             context = this,
             startStep = startStep,
+            restoredFromBackup = restoredFromBackup,
             onImportBackup = {
                 pendingOnboardingAfterBackupImport = true
                 backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
@@ -1541,6 +1583,7 @@ class MainActivity : AppCompatActivity() {
         outState.putString("current_tab", currentTab.name)
         outState.putBoolean("pending_perm_check", pendingPermissionCheckAfterRecreate)
         outState.putBoolean("pending_onboarding_after_recreate", pendingOnboardingAfterRecreate)
+        outState.putBoolean("pending_onboarding_from_backup", pendingOnboardingFromBackup)
         nativeStampView?.getCommentDraft()?.takeIf { it.isNotEmpty() }?.let {
             outState.putString("stamp_draft_comment", it)
         }

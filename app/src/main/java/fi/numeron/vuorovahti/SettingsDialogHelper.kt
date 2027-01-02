@@ -65,7 +65,8 @@ object SettingsDialogHelper {
         onBulletinsChanged: () -> Unit = {},
         onImportBackup: (() -> Unit)? = null,
         onOpenOnboarding: (() -> Unit)? = null,
-        initialTabIndex: Int = 0
+        initialTabIndex: Int = 0,
+        scrollToPastFetch: Boolean = false
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val isDemoActive = DemoModeHelper.isDemoEnabled(context)
@@ -370,7 +371,14 @@ object SettingsDialogHelper {
                 try { dialogRef?.dismiss() } catch (_: Exception) {}
                 onSaved()
             },
-            onSalaryChanged = { salaryModifiedInSettings = true }
+            onSalaryChanged = { salaryModifiedInSettings = true },
+            onImportBackup = onImportBackup?.let { cb ->
+                {
+                    isDialogDismissed = true
+                    try { dialogRef?.dismiss() } catch (_: Exception) {}
+                    cb.invoke()
+                }
+            }
         )
         val initialThemeMode = connTab.initialThemeMode
         val initialAppLanguage = connTab.initialAppLanguage
@@ -462,13 +470,6 @@ object SettingsDialogHelper {
             context = context,
             secAbout = secAbout,
             ui = ui,
-            onImportBackup = onImportBackup?.let { cb ->
-                {
-                    isDialogDismissed = true
-                    try { dialogRef?.dismiss() } catch (_: Exception) {}
-                    cb.invoke()
-                }
-            },
             onOpenOnboarding = onOpenOnboarding?.let { cb ->
                 {
                     isDialogDismissed = true
@@ -844,9 +845,29 @@ object SettingsDialogHelper {
 
                 val exitingDemo = isDemoActive && !isDemo
                 val enteringDemo = !isDemoActive && isDemo
+                val hadRealAccount = !isDemoActive && savedServerUrlPref.isNotEmpty() && effectiveInitialUser.isNotEmpty()
+                val accountSwitched = hadRealAccount && !isDemo && (
+                    !normalizedUrl.equals(savedServerUrlPref, ignoreCase = true) ||
+                        !savedUser.equals(effectiveInitialUser, ignoreCase = true)
+                    )
                 if (authChanged) {
                     SecureCredentialManager.saveCredentials(appCtxForSave, savedUser, savedPass)
                     BackgroundAuthHelper.clearSessionCache(appCtxForSave)
+                }
+                if (accountSwitched) {
+                    try {
+                        NumeronApiClient.clearStampPanelCaches(appCtxForSave)
+                        NumeronRequestsApi.clearFormTemplateCache(appCtxForSave)
+                        PeriodBalanceManager.clearAllBaselines(appCtxForSave)
+                        YearlyArchiveStore.clearAll(appCtxForSave)
+                        NumeronCacheStore.clearAccountDiskCaches(appCtxForSave)
+                        CalendarSyncHelper.clearCachedShifts(appCtxForSave)
+                        CalendarChangeTracker.clearChanges(appCtxForSave, clearYearlyLog = true)
+                        HolidayMedalHelper.invalidateCache(clearFallback = true)
+                        AppAnnouncementsHelper.invalidatePastMonthsCache()
+                        ShiftSyncCoordinator.clearAttemptedUnitEnrichCache()
+                    } catch (_: Exception) {
+                    }
                 }
                 if (enteringDemo) {
                     try {
@@ -1141,6 +1162,14 @@ object SettingsDialogHelper {
         }
         dialog.show()
         ViewCompat.requestApplyInsets(rootContainer)
+        if (scrollToPastFetch && initialTabIndex == 0) {
+            scrollView.post {
+                if (!isDialogDismissed) {
+                    val targetY = (connTab.pastFetchCard.top - context.dp(8)).coerceAtLeast(0)
+                    scrollView.smoothScrollTo(0, targetY)
+                }
+            }
+        }
         ui.checkForAppUpdate(
             isDialogDismissedProvider = { isDialogDismissed },
             updateBanner = updateBanner,

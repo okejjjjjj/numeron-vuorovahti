@@ -136,4 +136,57 @@ class ShiftDomainUtilsTest {
         assertEquals("other", ShiftDomainUtils.classifyAbsenceKind("Koulutus"))
         assertEquals("other", ShiftDomainUtils.classifyAbsenceKind("Muu poissaolo"))
     }
+
+    @Test
+    fun isGenericShiftPlaceholder_recognizesTyoaika() {
+        assertTrue(ShiftDomainUtils.isGenericShiftPlaceholder("Työaika"))
+        assertTrue(ShiftDomainUtils.isGenericShiftPlaceholder("työaikaa"))
+        assertTrue(ShiftDomainUtils.isGenericShiftPlaceholder("2 työtä"))
+        assertTrue(ShiftDomainUtils.isGenericShiftPlaceholder("Work time"))
+        assertFalse(ShiftDomainUtils.isGenericShiftPlaceholder("Outokumpu Onni"))
+        assertFalse(ShiftDomainUtils.isGenericShiftPlaceholder("Ympärivuorokautinen asumispalvelu, läntinen"))
+    }
+    @Test
+    fun resolveMergedUnitName_andIsOtherLocation_respectUnitMergeMap() {
+        val mergeMap = mapOf(
+            "Onni" to "Outokumpu Onni",
+            "Oku Onni" to "Outokumpu Onni",
+            "Työaika" to "Outokumpu Onni",
+            "Ympärivuorokautinen asumispalvelu, läntinen" to "Outokumpu Onni"
+        )
+        assertEquals(
+            "Outokumpu Onni",
+            ShiftDomainUtils.resolveMergedUnitName("2021 Ympärivuorokautinen asumispalvelu, läntinen", mergeMap)
+        )
+        assertEquals(
+            "Outokumpu Onni",
+            ShiftDomainUtils.resolveMergedUnitName("Työaika", mergeMap)
+        )
+        // Kotiin yhdistetyt vanhat nimet eivät ole "muu yksikkö"
+        assertFalse(
+            ShiftDomainUtils.isOtherLocation("Onni", mergeMap, "2021 Ympärivuorokautinen asumispalvelu, läntinen", "Työaika")
+        )
+        assertFalse(
+            ShiftDomainUtils.isOtherLocation("Outokumpu Onni", mergeMap, "Työaika", "Työaika")
+        )
+        // Yhdistämätön "Työaika" on yleisnimike eikä aiheuta väärää muu yksikkö -merkintää
+        assertFalse(
+            ShiftDomainUtils.isOtherLocation("Onni", emptyMap(), "Työaika", "Työaika")
+        )
+        // Oikeasti toinen yksikkö tunnistetaan edelleen
+        assertTrue(
+            ShiftDomainUtils.isOtherLocation("Onni", mergeMap, "Outokumpu Heikinhelmi", "Outokumpu Heikinhelmi Iltavuoro")
+        )
+    }
+
+    @Test
+    fun parseNonNegativeDecimal_handlesZeroCommaAndBounds() {
+        assertEquals(0.0, ShiftDomainUtils.parseNonNegativeDecimal("0", 100.0)!!, 0.001)
+        assertEquals(8.25, ShiftDomainUtils.parseNonNegativeDecimal(" 8,25 ", 25.0)!!, 0.001)
+        assertEquals(1250.5, ShiftDomainUtils.parseNonNegativeDecimal("1 250,5")!!, 0.001)
+        assertNull(ShiftDomainUtils.parseNonNegativeDecimal("-1.0"))
+        assertNull(ShiftDomainUtils.parseNonNegativeDecimal("30.0", maxValue = 25.0))
+        assertNull(ShiftDomainUtils.parseNonNegativeDecimal(""))
+        assertNull(ShiftDomainUtils.parseNonNegativeDecimal("abc"))
+    }
 }

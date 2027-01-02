@@ -52,7 +52,8 @@ object YearlyReportExtrasHelper {
         val overtimePremiumEuros: Double? = null,
         val overtimeCashEuros: Double? = null,
         val overtimePeriodCount: Int = 0,
-        val deductionEstimate: YearlyDeductionEstimate? = null
+        val deductionEstimate: YearlyDeductionEstimate? = null,
+        val effectiveDeductionPercent: Double? = null
     ) {
         val overtimeTotalMinutes: Int get() = overtime50Minutes + overtime100Minutes
     }
@@ -75,7 +76,10 @@ object YearlyReportExtrasHelper {
         val commuteTotalKm: Double,
         val comparison: YearComparisonData?,
         val weekdayWorkedDays: IntArray = IntArray(7),
-        val weekdayMinutes: IntArray = IntArray(7)
+        val weekdayMinutes: IntArray = IntArray(7),
+        val monthlyActiveFlags: BooleanArray = BooleanArray(12),
+        val monthlyBasePayEuros: DoubleArray = DoubleArray(12),
+        val monthlyAllowAndCompEuros: DoubleArray = DoubleArray(12)
     )
 
     fun computeExtras(
@@ -131,9 +135,11 @@ object YearlyReportExtrasHelper {
         var curYearHourlyBasePaySum = 0.0
         var dedMonthlyBasePaySum = 0.0
         var dedHourlyBasePaySum = 0.0
+        var dedAllowEurSum = 0.0
         var dedActiveMonths = 0
         val todayDate = LocalDate.now()
         val curYearMonthAllowEur = DoubleArray(12)
+        val curYearMonthBasePayEur = DoubleArray(12)
         val curYearMonthHasData = BooleanArray(12)
         val salaryActive = ShiftAllowanceHelper.isSalaryEstimatesActive(context)
         for ((d, day) in allDays) {
@@ -146,8 +152,8 @@ object YearlyReportExtrasHelper {
             val ym = YearMonth.of(year, month)
             val mStart = ym.atDay(1)
             val mEnd = ym.atEndOfMonth()
-            val summary = ShiftAllowanceHelper.computeRangeAllowances(mStart, mEnd, allDays)
-            val salaryForMonth = ShiftAllowanceHelper.resolveSalaryForDate(context, mEnd)
+            val summary = ShiftAllowanceHelper.computeRangeAllowances(context, mStart, mEnd, allDays)
+            val proratedMonthlyVal = ShiftAllowanceHelper.resolveProratedMonthlySalaryValue(context, ym)
             var monthAllowEur = 0.0
             if (summary.shiftCount > 0) {
                 evMin += summary.eveningMinutes
@@ -173,8 +179,12 @@ object YearlyReportExtrasHelper {
                     saEurSum += est.saturdayEuros
                     suEurSum += est.sundayEuros
                     monthAllowEur = est.totalAllowanceEuros
+                    if (!(year == todayDate.year && month > todayDate.monthValue)) {
+                        dedAllowEurSum += monthAllowEur
+                    }
                     if (est.appliedEntry?.mode == ShiftAllowanceHelper.SALARY_MODE_HOURLY) {
                         curYearHourlyBasePaySum += est.basePayEuros
+                        curYearMonthBasePayEur[month - 1] += est.basePayEuros
                         if (!(year == todayDate.year && month > todayDate.monthValue)) {
                             dedHourlyBasePaySum += est.basePayEuros
                         }
@@ -187,12 +197,12 @@ object YearlyReportExtrasHelper {
             }
             curYearMonthAllowEur[month - 1] = monthAllowEur
             if (curYearMonthHasData[month - 1] &&
-                salaryForMonth != null &&
-                salaryForMonth.mode == ShiftAllowanceHelper.SALARY_MODE_MONTHLY &&
-                salaryForMonth.value > 0.0
+                proratedMonthlyVal != null &&
+                proratedMonthlyVal > 0.0
             ) {
                 val monthWorkFactor = ShiftAllowanceHelper.resolveMonthAverageWorkTimeFactor(context, ym)
-                val monthBase = salaryForMonth.value * monthWorkFactor
+                val monthBase = proratedMonthlyVal * monthWorkFactor
+                curYearMonthBasePayEur[month - 1] += monthBase
                 curYearMonthlyCount++
                 curYearMonthlyBasePaySum += monthBase
                 curYearMonthlyAllowSum += monthAllowEur
@@ -239,6 +249,12 @@ object YearlyReportExtrasHelper {
         val yearEnd = LocalDate.of(year, 12, 31)
         val comps = DayNotesManager.getCompensationsInRange(context, yearStart, yearEnd)
         val compTotal = comps.values.sumOf { it.amountEuros }
+        val monthlyAllowAndComp = curYearMonthAllowEur.copyOf()
+        for ((cDate, cItem) in comps) {
+            if (cDate.year == year) {
+                monthlyAllowAndComp[(cDate.monthValue - 1).coerceIn(0, 11)] += cItem.amountEuros
+            }
+        }
 
         val combinedEur = when {
             totalAllowEur != null -> totalAllowEur + compTotal
@@ -246,29 +262,90 @@ object YearlyReportExtrasHelper {
             else -> null
         }
 
-        val annualBasePay = dedMonthlyBasePaySum + dedHourlyBasePaySum
-        val annualExtrasAndVac = (combinedEur ?: 0.0) +
-            (yearlyOvertime.cashEuros ?: 0.0) +
-            (vacationEstimate?.vacationIncrementEuros ?: 0.0) +
-            (vacationEstimate?.holidayBonusEuros ?: 0.0)
-        val effectiveDedMonths = dedActiveMonths.takeIf { it > 0 } ?: curYearMonthHasData.count { it }
-        val deductionEstimate = if (salaryActive && (annualBasePay + annualExtrasAndVac) > 0.0) {
-            val taxPct = ShiftAllowanceHelper.getTaxPercent(context)
-            if (taxPct != null) {
-                ShiftAllowanceHelper.computeYearlyDeductionEstimatePure(
-                    basePayEuros = annualBasePay,
-                    extrasAndVacationEuros = annualExtrasAndVac,
-                    taxPercent = taxPct,
-                    includeStatutory = ShiftAllowanceHelper.isIncludeStatutoryDeductions(context),
-                    statutoryPercent = ShiftAllowanceHelper.getStatutoryDeductionsPercent(context),
-                    unionMode = ShiftAllowanceHelper.getUnionFeeMode(context),
-                    unionRateOrFixed = ShiftAllowanceHelper.getUnionFeeRawValue(context),
-                    activeMonthsCount = effectiveDedMonths,
-                    coveredMonths = effectiveDedMonths
-                )
-            } else {
-                null
-            }
+        val useYtdDedCutoff = year == todayDate.year && dedActiveMonths > 0
+        val hasFutureMonthsInYear = useYtdDedCutoff &&
+            (todayDate.monthValue + 1..12).any { curYearMonthHasData[it - 1] }
+        val annualBasePay = if (useYtdDedCutoff) {
+            dedMonthlyBasePaySum + dedHourlyBasePaySum
+        } else {
+            curYearMonthlyBasePaySum + curYearHourlyBasePaySum
+        }
+        val dedCompTotal = if (useYtdDedCutoff) {
+            comps.filterKeys { it.monthValue <= todayDate.monthValue }.values.sumOf { it.amountEuros }
+        } else {
+            compTotal
+        }
+        val dedOvertimeCash = if (hasFutureMonthsInYear && includeVacationEstimate && salaryActive) {
+            computeYearlyOvertimeTotals(
+                context = context,
+                year = year,
+                allDays = allDays,
+                curYearMonthHasData = curYearMonthHasData,
+                maxPeriodEnd = YearMonth.of(year, todayDate.monthValue).atEndOfMonth()
+            ).cashEuros ?: 0.0
+        } else {
+            yearlyOvertime.cashEuros ?: 0.0
+        }
+        val bonusMonthForDed = ShiftAllowanceHelper.getHolidayBonusMonth(context)
+        val dedHolidayBonus = if (useYtdDedCutoff && todayDate.monthValue < bonusMonthForDed) {
+            0.0
+        } else {
+            vacationEstimate?.holidayBonusEuros ?: 0.0
+        }
+        val dedVacInc = if (hasFutureMonthsInYear && (vacationEstimate?.vacationCalendarDays ?: 0) > 0) {
+            val allVacCnt = vacationEstimate?.vacationCalendarDays ?: 0
+            val upToMonthEnd = YearMonth.of(year, todayDate.monthValue).atEndOfMonth()
+            val soFarVacCnt = ShiftAllowanceHelper.collectAnnualVacationDatesInRange(yearStart, upToMonthEnd, allDays).size
+            (vacationEstimate?.vacationIncrementEuros ?: 0.0) * (soFarVacCnt.toDouble() / allVacCnt.toDouble())
+        } else {
+            vacationEstimate?.vacationIncrementEuros ?: 0.0
+        }
+        val dedExtrasBase = if (useYtdDedCutoff) (dedAllowEurSum + dedCompTotal) else (combinedEur ?: 0.0)
+        val annualExtrasAndVac = dedExtrasBase + dedOvertimeCash + dedVacInc + dedHolidayBonus
+        val effectiveDedMonths = if (useYtdDedCutoff) dedActiveMonths else curYearMonthHasData.count { it }
+        val yearTaxCoverage = if (salaryActive) {
+            ShiftAllowanceHelper.resolveYearlyTaxCoverage(context, year, todayDate)
+        } else {
+            null
+        }
+        val yearEffectiveTaxPct = if (yearTaxCoverage != null && yearTaxCoverage.isSufficientForNet) {
+            yearTaxCoverage.weightedAverageTaxPercent
+        } else {
+            null
+        }
+        val yearEffectiveDedPct = if (salaryActive && yearEffectiveTaxPct != null) {
+            ShiftAllowanceHelper.resolveYearlyEffectiveDeductionPercent(context, year, todayDate)
+        } else {
+            null
+        }
+        val yearlyBenefits = if (salaryActive) {
+            ShiftAllowanceHelper.computeYearlyBenefitsImpactPure(
+                benefits = ShiftAllowanceHelper.getFringeBenefits(context),
+                year = year,
+                activeMonthFlags = curYearMonthHasData,
+                maxMonthInclusive = if (useYtdDedCutoff) todayDate.monthValue else 12
+            )
+        } else {
+            BenefitsImpactSummary()
+        }
+        val deductionEstimate = if (salaryActive && yearEffectiveTaxPct != null && (annualBasePay + annualExtrasAndVac) > 0.0) {
+            ShiftAllowanceHelper.computeYearlyDeductionEstimatePure(
+                basePayEuros = annualBasePay,
+                extrasAndVacationEuros = annualExtrasAndVac,
+                taxPercent = yearEffectiveTaxPct,
+                includeStatutory = ShiftAllowanceHelper.isIncludeStatutoryDeductions(context),
+                statutoryPercent = ShiftAllowanceHelper.getStatutoryDeductionsPercent(context),
+                unionMode = ShiftAllowanceHelper.getUnionFeeMode(context),
+                unionRateOrFixed = ShiftAllowanceHelper.getUnionFeeRawValue(context),
+                activeMonthsCount = effectiveDedMonths,
+                coveredMonths = effectiveDedMonths,
+                oneOffHolidayBonusIncludedEuros = dedHolidayBonus,
+                annualHolidayBonusEstimateEuros = vacationEstimate?.holidayBonusEuros ?: 0.0,
+                holidayBonusPayoutMonth = bonusMonthForDed,
+                taxFreeBenefitsEuros = yearlyBenefits.taxFreeDeductionEuros,
+                taxableBenefitsOnTopEuros = yearlyBenefits.taxableOnTopEuros,
+                netBenefitDeductionsEuros = yearlyBenefits.netDeductionEuros
+            )
         } else {
             null
         }
@@ -299,7 +376,8 @@ object YearlyReportExtrasHelper {
             overtimePremiumEuros = yearlyOvertime.premiumEuros,
             overtimeCashEuros = yearlyOvertime.cashEuros,
             overtimePeriodCount = yearlyOvertime.periodCount,
-            deductionEstimate = deductionEstimate
+            deductionEstimate = deductionEstimate,
+            effectiveDeductionPercent = yearEffectiveDedPct
         )
 
         val commuteMap = YearlyReportHelper.getUnitCommuteKmMap(context)
@@ -338,7 +416,10 @@ object YearlyReportExtrasHelper {
             commuteTotalKm = commuteTotalKm,
             comparison = comparison,
             weekdayWorkedDays = weekdayWorkedDays,
-            weekdayMinutes = weekdayMinutes
+            weekdayMinutes = weekdayMinutes,
+            monthlyActiveFlags = curYearMonthHasData.copyOf(),
+            monthlyBasePayEuros = curYearMonthBasePayEur,
+            monthlyAllowAndCompEuros = monthlyAllowAndComp
         )
     }
 
@@ -410,7 +491,8 @@ object YearlyReportExtrasHelper {
             val pEnd = pStart.plusDays(20)
             if (pEnd.year > year || (maxPeriodEnd != null && pEnd.isAfter(maxPeriodEnd))) break
             if (pEnd.year == year) {
-                val pSummary = ShiftAllowanceHelper.computeRangeAllowances(pStart, pEnd, mergedDays)
+                val tesRulesOt = ShiftAllowanceHelper.getAllowanceTesRules(context)
+                val pSummary = ShiftAllowanceHelper.computeRangeAllowances(pStart, pEnd, mergedDays, rules = tesRulesOt)
                 val sal = ShiftAllowanceHelper.resolveSalaryForDate(context, pEnd)
                 val hourly = sal?.let {
                     if (it.mode == ShiftAllowanceHelper.SALARY_MODE_HOURLY) it.value
@@ -430,7 +512,9 @@ object YearlyReportExtrasHelper {
                     dayMap = mergedDays,
                     periodBalance = pBal,
                     hourlyRate = hourly,
-                    workTimePercent = ShiftAllowanceHelper.resolveWorkTimePercentForPeriod(context, pStart)
+                    workTimePercent = ShiftAllowanceHelper.resolveWorkTimePercentForPeriod(context, pStart),
+                    fullPeriodRegularMinutes = tesRulesOt.fullPeriodRegularMinutes,
+                    holidayReductionMinutes = tesRulesOt.holidayReductionMinutes
                 )
                 if (ot != null && ot.totalOvertimeMinutes > 0) {
                     otPeriods++
@@ -471,13 +555,13 @@ object YearlyReportExtrasHelper {
             if (md == null || md.days.values.none { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }) continue
             val mStart = ym.atDay(1)
             val mEnd = ym.atEndOfMonth()
-            val sal = ShiftAllowanceHelper.resolveSalaryForDate(context, mEnd) ?: continue
-            if (sal.mode != ShiftAllowanceHelper.SALARY_MODE_MONTHLY || sal.value <= 0.0) continue
+            val proratedMonthly = ShiftAllowanceHelper.resolveProratedMonthlySalaryValue(context, ym) ?: continue
+            if (proratedMonthly <= 0.0) continue
             val wf = ShiftAllowanceHelper.resolveMonthAverageWorkTimeFactor(context, ym)
             count++
-            baseSum += sal.value * wf
+            baseSum += proratedMonthly * wf
             wfSum += wf
-            val summary = ShiftAllowanceHelper.computeRangeAllowances(mStart, mEnd, md.days)
+            val summary = ShiftAllowanceHelper.computeRangeAllowances(context, mStart, mEnd, md.days)
             if (summary.shiftCount > 0) {
                 val est = ShiftAllowanceHelper.computeRangeEuroEstimate(
                     context = context,
@@ -503,8 +587,9 @@ object YearlyReportExtrasHelper {
         val vacDates = ShiftAllowanceHelper.collectAnnualVacationDatesInRange(rangeStart, rangeEnd, dayMap)
         val bonusMonth = ShiftAllowanceHelper.getHolidayBonusMonth(context)
         val isBonusMonthRange = rangeStart.monthValue == bonusMonth || rangeEnd.monthValue == bonusMonth
-        val bonusMode = ShiftAllowanceHelper.getHolidayBonusMode(context)
-        if (vacDates.isEmpty() && !(isBonusMonthRange && bonusMode != ShiftAllowanceHelper.HOLIDAY_BONUS_NONE)) {
+        val resolvedBonusRule = ShiftAllowanceHelper.resolveHolidayBonusRuleForYear(context, rangeEnd.year)
+        val bonusMode = resolvedBonusRule.effectiveMode
+        if (vacDates.isEmpty() && !(isBonusMonthRange && bonusMode != ShiftAllowanceHelper.HOLIDAY_BONUS_NONE && resolvedBonusRule.creditMonths > 0)) {
             return null
         }
         val bonusRefDate = LocalDate.of(rangeEnd.year, bonusMonth, 1)
@@ -612,7 +697,8 @@ object YearlyReportExtrasHelper {
             referenceMonthlySalary = julyPayableSalary,
             holidayBonusMode = bonusMode,
             bonusVacationCalendarDays = privBonusVacDays,
-            bonusVacationBasePayEuros = privBonusVacBasePay
+            bonusVacationBasePayEuros = privBonusVacBasePay,
+            holidayBonusCreditMonths = resolvedBonusRule.creditMonths
         )
     }
 
@@ -652,12 +738,11 @@ object YearlyReportExtrasHelper {
         for (m in 1..3) {
             if (!curYearMonthHasData[m - 1]) continue
             val ym = YearMonth.of(year, m)
-            val mStart = ym.atDay(1)
-            val sal = ShiftAllowanceHelper.resolveSalaryForDate(context, mStart) ?: continue
-            if (sal.mode != ShiftAllowanceHelper.SALARY_MODE_MONTHLY || sal.value <= 0.0) continue
+            val proratedMonthly = ShiftAllowanceHelper.resolveProratedMonthlySalaryValue(context, ym) ?: continue
+            if (proratedMonthly <= 0.0) continue
             val wf = ShiftAllowanceHelper.resolveMonthAverageWorkTimeFactor(context, ym)
             creditMonths++
-            creditBasePaySum += sal.value * wf
+            creditBasePaySum += proratedMonthly * wf
             creditAllowSum += curYearMonthAllowEur[m - 1]
             creditWorkFactorSum += wf
         }
@@ -687,6 +772,7 @@ object YearlyReportExtrasHelper {
             YearMonth.of(year, bonusMonth)
         )
 
+        val yrBonusRule = ShiftAllowanceHelper.resolveHolidayBonusRuleForYear(context, year)
         return ShiftAllowanceHelper.computeVacationPayEstimate(
             creditYearAllowEuros = creditAllowSum,
             creditYearBasePayEuros = creditBasePaySum,
@@ -698,7 +784,8 @@ object YearlyReportExtrasHelper {
             vacationCalendarDays = vacDates.size,
             vacationBasePayEuros = vacBasePaySum,
             referenceMonthlySalary = julyPayableSalary,
-            holidayBonusMode = ShiftAllowanceHelper.getHolidayBonusMode(context)
+            holidayBonusMode = yrBonusRule.effectiveMode,
+            holidayBonusCreditMonths = yrBonusRule.creditMonths
         )
     }
 
@@ -726,10 +813,11 @@ object YearlyReportExtrasHelper {
     ): String {
         val monthIdx = (ShiftAllowanceHelper.getHolidayBonusMonth(context) - 1).coerceIn(0, 11)
         val monthName = DemoModeHelper.strArray(context, R.array.months_full).getOrElse(monthIdx) { (monthIdx + 1).toString() }
+        val creditMo = vac.holidayBonusCreditMonths.coerceIn(1, 12)
         return when (vac.holidayBonusMode) {
-            ShiftAllowanceHelper.HOLIDAY_BONUS_KT_4 -> ktBonusSub(context, 4, monthName, isMonthContext && isPayoutMonth)
-            ShiftAllowanceHelper.HOLIDAY_BONUS_KT_5 -> ktBonusSub(context, 5, monthName, isMonthContext && isPayoutMonth)
-            ShiftAllowanceHelper.HOLIDAY_BONUS_KT_6 -> ktBonusSub(context, 6, monthName, isMonthContext && isPayoutMonth)
+            ShiftAllowanceHelper.HOLIDAY_BONUS_KT_4 -> ktBonusSub(context, 4, creditMo, monthName, isMonthContext && isPayoutMonth)
+            ShiftAllowanceHelper.HOLIDAY_BONUS_KT_5 -> ktBonusSub(context, 5, creditMo, monthName, isMonthContext && isPayoutMonth)
+            ShiftAllowanceHelper.HOLIDAY_BONUS_KT_6 -> ktBonusSub(context, 6, creditMo, monthName, isMonthContext && isPayoutMonth)
             ShiftAllowanceHelper.HOLIDAY_BONUS_PRIV_50 -> {
                 if (vac.holidayBonusUsesCalendarDays && vac.vacationCalendarDays > 0) {
                     DemoModeHelper.str(context, R.string.yearly_vac_bonus_sub_priv_days, vac.vacationCalendarDays)
@@ -741,7 +829,10 @@ object YearlyReportExtrasHelper {
         }
     }
 
-    private fun ktBonusSub(context: Context, pct: Int, monthName: String, isPayoutMonthBanner: Boolean): String {
+    private fun ktBonusSub(context: Context, pct: Int, creditMonths: Int, monthName: String, isPayoutMonthBanner: Boolean): String {
+        if (creditMonths < 12) {
+            return DemoModeHelper.str(context, R.string.yearly_vac_bonus_sub_kt_months_n, pct, creditMonths, monthName)
+        }
         return if (isPayoutMonthBanner) {
             DemoModeHelper.str(context, R.string.range_vac_bonus_sub_kt_payout, pct, monthName)
         } else {
@@ -888,7 +979,7 @@ object YearlyReportExtrasHelper {
                     background = UiStyleHelper.cardCornerAccentBg(
                         context = context,
                         fillHex = altBg,
-                        radiusDp = 13f,
+                        radiusDp = 14f,
                         accentHex = tileAccentHex,
                         strong = false
                     )
@@ -1052,11 +1143,7 @@ object YearlyReportExtrasHelper {
         val peakDowIdx = weekdayWorkedDays.indices.maxByOrNull { weekdayWorkedDays[it] } ?: 0
         val peakDays = weekdayWorkedDays[peakDowIdx]
         val peakShort = shortWeekdays.getOrElse(peakDowIdx) { "" }
-        val defaultWeekdayDetail = if (en) {
-            "Most: $peakShort ($peakDays d)"
-        } else {
-            "Eniten: $peakShort ($peakDays pv)"
-        }
+        val defaultWeekdayDetail = DemoModeHelper.str(context, R.string.yearly_weekday_most_summary, peakShort, peakDays)
 
         val dowHeaderRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -1135,7 +1222,10 @@ object YearlyReportExtrasHelper {
         parent: LinearLayout,
         allow: YearlyAllowanceBreakdown,
         reportYear: Int? = null,
-        onEditSalary: (() -> Unit)? = null
+        onEditSalary: (() -> Unit)? = null,
+        headerRes: Int? = null,
+        customNoticeText: String? = null,
+        customNoticeIsWarning: Boolean = false
     ) {
         val dedEst = allow.deductionEstimate
         val hasAllowanceRows = allow.totalAllowanceMinutes > 0 || allow.compensationCount > 0
@@ -1154,7 +1244,7 @@ object YearlyReportExtrasHelper {
         val hairlineColor = UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(context))
 
         if (hasAllowanceSection) {
-            val sectionHeaderRes = when {
+            val sectionHeaderRes = headerRes ?: when {
                 hasAllowanceRows -> R.string.yearly_allowances_header
                 allow.overtimeTotalMinutes > 0 && !hasVacRows -> R.string.yearly_overtime_label
                 else -> R.string.yearly_vac_section_kicker
@@ -1174,7 +1264,7 @@ object YearlyReportExtrasHelper {
 
         val box = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = UiStyleHelper.hairlineBg(context, altBg, 12f)
+            background = UiStyleHelper.hairlineBg(context, altBg, 14f)
             setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
         }
 
@@ -1229,26 +1319,27 @@ object YearlyReportExtrasHelper {
             box.addView(r, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
 
+        val activeTesRules = ShiftAllowanceHelper.getAllowanceTesRules(context)
         addAllowanceRow(
-            DemoModeHelper.str(context, R.string.ui_01a2b3ff),
+            ShiftAllowanceHelper.formatEveningAllowanceLabel(context, activeTesRules),
             allow.eveningMinutes,
             UiStyleHelper.warningIconHex(context),
             allow.eveningEuros
         )
         addAllowanceRow(
-            DemoModeHelper.str(context, R.string.ui_b9dc9dcb),
+            ShiftAllowanceHelper.formatNightAllowanceLabel(context, activeTesRules),
             allow.nightMinutes,
             UiStyleHelper.requestColors(context).third,
             allow.nightEuros
         )
         addAllowanceRow(
-            DemoModeHelper.str(context, R.string.ui_1ae30146),
+            ShiftAllowanceHelper.formatSaturdayAllowanceLabel(context, activeTesRules),
             allow.saturdayMinutes,
             accentHex,
             allow.saturdayEuros
         )
         addAllowanceRow(
-            DemoModeHelper.str(context, R.string.ui_3faf5537),
+            ShiftAllowanceHelper.formatSundayAllowanceLabel(context, activeTesRules),
             allow.sundayMinutes,
             UiStyleHelper.negativeTextHex(context),
             allow.sundayEuros
@@ -1356,10 +1447,11 @@ object YearlyReportExtrasHelper {
             box.addView(totalRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
 
-        if (showEuroTotal) {
-            val netCombined = ShiftAllowanceHelper.estimateNetEuros(context, allow.combinedEuros ?: 0.0)
-            val dedPctStr = ShiftAllowanceHelper.formatDeductionPercentCompact(context)
-            if (netCombined != null && dedPctStr != null) {
+        val yearDedPct = allow.effectiveDeductionPercent
+        if (showEuroTotal && yearDedPct != null) {
+            val netCombined = ShiftAllowanceHelper.computeNetEuros(allow.combinedEuros ?: 0.0, yearDedPct)
+            val dedPctStr = ShiftDomainUtils.formatDecimal(yearDedPct, en, 1)
+            if (netCombined > 0.0) {
                 val netRow = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -1491,7 +1583,7 @@ object YearlyReportExtrasHelper {
                         UiStyleHelper.applyTabularNums(this)
                     }
                 )
-                val otNet = ShiftAllowanceHelper.estimateNetEuros(context, otCash)
+                val otNet = yearDedPct?.let { ShiftAllowanceHelper.computeNetEuros(otCash, it) }
                 val otSubRight = if (otNet != null) {
                     "${ShiftAllowanceHelper.formatMinutesAsHoursAndMins(context, allow.overtimeTotalMinutes)} • ${
                         DemoModeHelper.str(context, R.string.allowance_net_inline_val, ShiftAllowanceHelper.formatEuros(otNet, en))
@@ -1630,7 +1722,7 @@ object YearlyReportExtrasHelper {
                 val incEur = vacEst.vacationIncrementEuros
                 if (incEur != null && incEur > 0.0) {
                     val baseSubVal = DemoModeHelper.str(context, R.string.yearly_vac_inc_days_val, pctStr, vacEst.vacationCalendarDays)
-                    val incNet = ShiftAllowanceHelper.estimateNetEuros(context, incEur)
+                    val incNet = yearDedPct?.let { ShiftAllowanceHelper.computeNetEuros(incEur, it) }
                     val fullSubVal = if (incNet != null) {
                         "$baseSubVal • ${DemoModeHelper.str(context, R.string.allowance_net_inline_val, ShiftAllowanceHelper.formatEuros(incNet, en))}"
                     } else {
@@ -1653,7 +1745,7 @@ object YearlyReportExtrasHelper {
 
             val bonusEur = vacEst.holidayBonusEuros
             if (bonusEur != null && bonusEur > 0.0) {
-                val bonusNet = ShiftAllowanceHelper.estimateNetEuros(context, bonusEur)
+                val bonusNet = yearDedPct?.let { ShiftAllowanceHelper.computeNetEuros(bonusEur, it) }
                 addVacRow(
                     title = DemoModeHelper.str(context, R.string.yearly_vac_bonus_label),
                     sub = formatHolidayBonusSubtitle(context, vacEst),
@@ -1667,14 +1759,17 @@ object YearlyReportExtrasHelper {
             (allow.overtimeCashEuros ?: 0.0) > 0.0 ||
             (vacEst?.vacationIncrementEuros ?: 0.0) > 0.0 ||
             (vacEst?.holidayBonusEuros ?: 0.0) > 0.0
-        val yearBasisNotice = if (hasYearlyEuroDisplay && reportYear != null) {
-            ShiftAllowanceHelper.resolveSalaryBasisNotice(
+        val yearBasisNotice = when {
+            !customNoticeText.isNullOrBlank() -> SalaryBasisNotice(
+                text = customNoticeText,
+                isWarning = customNoticeIsWarning
+            )
+            hasYearlyEuroDisplay && reportYear != null -> ShiftAllowanceHelper.resolveSalaryBasisNotice(
                 context = context,
                 rangeStart = LocalDate.of(reportYear, 1, 1),
                 rangeEnd = LocalDate.of(reportYear, 12, 31)
             )
-        } else {
-            null
+            else -> null
         }
         if (yearBasisNotice != null) {
             val (nBg, nBd, nFg) = if (yearBasisNotice.isWarning) {
@@ -1709,7 +1804,7 @@ object YearlyReportExtrasHelper {
         }
 
         if (hasAllowanceSection) {
-            parent.addView(box, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
+            parent.addView(box, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
         }
 
         if (dedEst != null) {
@@ -1728,7 +1823,7 @@ object YearlyReportExtrasHelper {
             )
             val dedBox = LinearLayout(context).apply {
                 orientation = VERTICAL
-                background = UiStyleHelper.hairlineBg(context, altBg, 12f)
+                background = UiStyleHelper.hairlineBg(context, altBg, 14f)
                 setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
             }
             fun addDedRow(label: String, valStr: String, valColor: Int = primaryColor, bold: Boolean = false) {
@@ -1764,6 +1859,27 @@ object YearlyReportExtrasHelper {
                 "~${ShiftAllowanceHelper.formatEuros(dedEst.annualGrossEuros, en)}",
                 bold = true
             )
+            if (dedEst.taxFreeBenefitsEuros > 0.0) {
+                addDedRow(
+                    DemoModeHelper.str(context, R.string.yearly_ded_benefit_tax_free_row),
+                    "−${ShiftAllowanceHelper.formatEuros(dedEst.taxFreeBenefitsEuros, en)}",
+                    valColor = secondaryColor
+                )
+            }
+            if (dedEst.taxableBenefitsOnTopEuros > 0.0) {
+                addDedRow(
+                    DemoModeHelper.str(context, R.string.yearly_ded_benefit_taxable_row),
+                    "+${ShiftAllowanceHelper.formatEuros(dedEst.taxableBenefitsOnTopEuros, en)}",
+                    valColor = secondaryColor
+                )
+            }
+            if (dedEst.taxFreeBenefitsEuros > 0.0 || dedEst.taxableBenefitsOnTopEuros > 0.0) {
+                addDedRow(
+                    DemoModeHelper.str(context, R.string.yearly_ded_taxable_income_row),
+                    "~${ShiftAllowanceHelper.formatEuros(dedEst.taxableAnnualIncomeEuros, en)}",
+                    bold = false
+                )
+            }
             val taxPctStr = ShiftDomainUtils.formatDecimal(dedEst.taxPercent, en, 1)
             addDedRow(
                 DemoModeHelper.str(context, R.string.yearly_ded_tax_row, taxPctStr),
@@ -1789,6 +1905,13 @@ object YearlyReportExtrasHelper {
                 addDedRow(
                     unionLbl,
                     "−${ShiftAllowanceHelper.formatEuros(dedEst.unionEuros, en)}",
+                    valColor = negColor
+                )
+            }
+            if (dedEst.netBenefitDeductionsEuros > 0.0) {
+                addDedRow(
+                    DemoModeHelper.str(context, R.string.yearly_ded_benefit_net_row),
+                    "−${ShiftAllowanceHelper.formatEuros(dedEst.netBenefitDeductionsEuros, en)}",
                     valColor = negColor
                 )
             }
@@ -1837,6 +1960,125 @@ object YearlyReportExtrasHelper {
                 }
             )
 
+            val isCurrentYrReport = reportYear == LocalDate.now().year
+            val incomeLimitEur = if (isCurrentYrReport) ShiftAllowanceHelper.getTaxIncomeLimitEuros(context) else null
+            val limitProgress = if (incomeLimitEur != null) {
+                ShiftAllowanceHelper.computeTaxIncomeLimitProgressPure(
+                    annualGrossEuros = dedEst.taxableAnnualIncomeEuros,
+                    limitEuros = incomeLimitEur,
+                    coveredMonths = dedEst.coveredMonths,
+                    isCurrentYear = true,
+                    oneOffHolidayBonusIncludedEuros = dedEst.oneOffHolidayBonusIncludedEuros,
+                    annualHolidayBonusEstimateEuros = dedEst.annualHolidayBonusEstimateEuros,
+                    holidayBonusPayoutMonth = dedEst.holidayBonusPayoutMonth
+                )
+            } else {
+                null
+            }
+            if (limitProgress != null) {
+                val pctInt = Math.round(limitProgress.usedRatio * 100.0).toInt().coerceAtLeast(0)
+                val barHex = when {
+                    limitProgress.remainingEuros <= 0.0 -> UiStyleHelper.negativeAccentHex(context)
+                    limitProgress.usedRatio >= 0.85 || limitProgress.projectedExceedMonth != null -> UiStyleHelper.warningAccentHex(context)
+                    else -> UiStyleHelper.accentHex(context)
+                }
+                val barCol = UiStyleHelper.parseColorCached(barHex)
+                val limitBox = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    background = UiStyleHelper.hairlineBg(context, UiStyleHelper.cardHex(context), 9f)
+                    setPadding(context.dp(10), context.dp(8), context.dp(10), context.dp(8))
+                }
+                val limHead = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                limHead.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.yearly_tax_limit_title)
+                        setTextColor(primaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                    },
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(6) }
+                )
+                val usedStr = ShiftAllowanceHelper.formatEuros(limitProgress.currentGrossEuros, en)
+                val maxStr = ShiftAllowanceHelper.formatEuros(limitProgress.limitEuros, en)
+                limHead.addView(
+                    TextView(context).apply {
+                        text = "~$usedStr / $maxStr ($pctInt %)"
+                        setTextColor(barCol)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                limitBox.addView(limHead, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+                val fillWeight = limitProgress.usedRatio.toFloat().coerceIn(0.02f, 1f)
+                val track = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    weightSum = 1f
+                    background = UiStyleHelper.roundedBg(context, UiStyleHelper.hairlineHex(context), "#00000000", 99f, 0)
+                }
+                track.addView(
+                    View(context).apply {
+                        background = UiStyleHelper.roundedBg(context, barHex, "#00000000", 99f, 0)
+                    },
+                    LayoutParams(0, LayoutParams.MATCH_PARENT, fillWeight)
+                )
+                if (fillWeight < 1f) {
+                    track.addView(View(context), LayoutParams(0, LayoutParams.MATCH_PARENT, 1f - fillWeight))
+                }
+                limitBox.addView(
+                    track,
+                    LayoutParams(LayoutParams.MATCH_PARENT, context.dp(7)).apply {
+                        topMargin = context.dp(6)
+                        bottomMargin = context.dp(5)
+                    }
+                )
+
+                val statusText = when {
+                    limitProgress.remainingEuros <= 0.0 -> {
+                        val overStr = ShiftAllowanceHelper.formatEuros(-limitProgress.remainingEuros, en)
+                        DemoModeHelper.str(context, R.string.yearly_tax_limit_exceeded, overStr)
+                    }
+                    limitProgress.projectedExceedMonth != null && limitProgress.projectedFullYearGrossEuros != null -> {
+                        val mNames = DemoModeHelper.strArray(context, R.array.months_full)
+                        val mName = mNames.getOrElse(limitProgress.projectedExceedMonth - 1) { limitProgress.projectedExceedMonth.toString() }
+                        val projStr = ShiftAllowanceHelper.formatEuros(limitProgress.projectedFullYearGrossEuros, en)
+                        DemoModeHelper.str(context, R.string.yearly_tax_limit_projected_warn, mName, projStr)
+                    }
+                    else -> {
+                        val remStr = ShiftAllowanceHelper.formatEuros(limitProgress.remainingEuros, en)
+                        val proj = limitProgress.projectedFullYearGrossEuros
+                        if (proj != null) {
+                            DemoModeHelper.str(
+                                context,
+                                R.string.yearly_tax_limit_remaining_with_proj,
+                                remStr,
+                                ShiftAllowanceHelper.formatEuros(proj, en)
+                            )
+                        } else {
+                            DemoModeHelper.str(context, R.string.yearly_tax_limit_remaining, remStr)
+                        }
+                    }
+                }
+                limitBox.addView(
+                    TextView(context).apply {
+                        text = statusText
+                        setTextColor(if (limitProgress.remainingEuros <= 0.0 || limitProgress.projectedExceedMonth != null) barCol else mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                dedBox.addView(
+                    limitBox,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = context.dp(7)
+                    }
+                )
+            }
+
             val isWarnCaveat = (reportYear != null && reportYear < LocalDate.now().year) || dedEst.coveredMonths < 12
             val (cBg, cBd, cFg) = if (isWarnCaveat) {
                 UiStyleHelper.warningColors(context)
@@ -1869,16 +2111,7 @@ object YearlyReportExtrasHelper {
                     topMargin = context.dp(8)
                 }
             )
-            dedBox.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.yearly_ded_basis_months, dedEst.coveredMonths)
-                    setTextColor(mutedColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    setPadding(context.dp(2), context.dp(5), 0, 0)
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )
-            parent.addView(dedBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
+            parent.addView(dedBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
         }
     }
 
@@ -1891,10 +2124,12 @@ object YearlyReportExtrasHelper {
         private val monthInitials: Array<String>,
         private val en: Boolean,
         private val animateEnabled: Boolean,
-        private val onMonthSelected: (Int?) -> Unit
+        private val onMonthSelected: (Int?) -> Unit,
+        private val accentHexOverride: String? = null,
+        private val barValueFormatter: ((Int) -> String)? = null
     ) : View(context) {
 
-        private val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+        private val accentColor = UiStyleHelper.parseColorCached(accentHexOverride ?: UiStyleHelper.accentHex(context))
         private val barSoftColor = ColorUtils.setAlphaComponent(accentColor, if (UiStyleHelper.isLight(context)) 115 else 135)
         private val emptyStubColor = UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(context))
         private val gridColor = UiStyleHelper.parseColorCached(UiStyleHelper.gridDividerHex(context))
@@ -2013,9 +2248,10 @@ object YearlyReportExtrasHelper {
                     canvas.drawRoundRect(tmpRect, radius, radius, barPaint)
 
                     if (isHighlight && growProgress >= 0.85f) {
-                        val hStr = ShiftDomainUtils.formatHoursDecimal(mins, en)
+                        val hStr = barValueFormatter?.invoke(mins) ?: ShiftDomainUtils.formatHoursDecimal(mins, en)
                         val labelY = (baselineY - barH - UiStyleHelper.dpF(context, 4f)).coerceAtLeast(UiStyleHelper.dpF(context, 10f))
-                        val clampedX = cx.coerceIn(UiStyleHelper.dpF(context, 16f), w - UiStyleHelper.dpF(context, 16f))
+                        val minX = UiStyleHelper.dpF(context, 16f)
+                        val clampedX = cx.coerceIn(minX, (w - minX).coerceAtLeast(minX))
                         canvas.drawText(hStr, clampedX, labelY, valPaint)
                     }
                 } else {
@@ -2167,7 +2403,8 @@ object YearlyReportExtrasHelper {
 
                     if (isHighlight && growProgress >= 0.85f) {
                         val labelY = (baselineY - barH - UiStyleHelper.dpF(context, 4f)).coerceAtLeast(UiStyleHelper.dpF(context, 10f))
-                        val clampedX = cx.coerceIn(UiStyleHelper.dpF(context, 14f), w - UiStyleHelper.dpF(context, 14f))
+                        val minX = UiStyleHelper.dpF(context, 14f)
+                        val clampedX = cx.coerceIn(minX, (w - minX).coerceAtLeast(minX))
                         canvas.drawText(days.toString(), clampedX, labelY, valPaint)
                     }
                 } else {

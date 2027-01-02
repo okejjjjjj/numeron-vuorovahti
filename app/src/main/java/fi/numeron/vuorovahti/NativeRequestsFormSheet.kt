@@ -1,6 +1,5 @@
 package fi.numeron.vuorovahti
 
-import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.res.ColorStateList
 import android.graphics.Typeface
@@ -9,6 +8,8 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.LinearLayout.HORIZONTAL
 import android.widget.LinearLayout.LayoutParams
@@ -126,9 +127,13 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         fallbackDate: LocalDate? = preselectedDate
     ) {
         if (!dialog.isShowing) return
+        val wasLoading = loadingBox.visibility == View.VISIBLE
         loadingBox.visibility = View.GONE
         formBox.removeAllViews()
         formBox.visibility = View.VISIBLE
+        if (wasLoading) {
+            UiStyleHelper.animateFadeIn(formBox, 150L)
+        }
 
         var activeState = initialState
         var selectedTypeId = activeState.selectedTypeId
@@ -167,21 +172,91 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         }
 
         if (activeState.statusText.isNotEmpty()) {
-            val (sBg, sBd, sFg) = when (activeState.statusCode) {
+            val resolvedStatusCode = ShiftRequestsHelper.resolveStatusCode(activeState.statusCode, activeState.statusText)
+            val (sBg, sBd, sFg) = when (resolvedStatusCode) {
                 50 -> UiStyleHelper.positiveColors(context)
                 40 -> UiStyleHelper.warningColors(context)
                 80 -> UiStyleHelper.negativeColors(context)
                 else -> UiStyleHelper.infoColors(context)
             }
-            formBox.addView(
+            val statusLabel = ShiftRequestsHelper.resolveStatusLabelByCode(context, resolvedStatusCode, activeState.statusText)
+            val sFgColor = UiStyleHelper.parseColorCached(sFg)
+            val mainAct = MainActivity.findIn(context)
+            val statusRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = if (mainAct != null) {
+                    UiStyleHelper.rippleHairlineBg(context, sBg, 10f, strokeHex = sBd)
+                } else {
+                    UiStyleHelper.hairlineBg(context, sBg, 10f, sBd)
+                }
+                setPadding(dp(12), dp(8), dp(10), dp(8))
+                if (mainAct != null) {
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        val startD = dateFrom
+                        val endD = if (activeState.isOneDayOnly || dateTo.isBefore(dateFrom)) dateFrom else dateTo
+                        val typeLabel = activeState.requestTypes.firstOrNull { opt -> opt.id == selectedTypeId }
+                            ?.let { opt -> ShiftRequestsHelper.translateRequestTypeLabel(context, opt.label) }
+                            ?.takeIf { lbl -> lbl.isNotBlank() }
+                        val dateRangeLabel = if (endD == startD) {
+                            startD.format(ShiftDomainUtils.FMT_DATE_SINGLE)
+                        } else {
+                            "${startD.format(ShiftDomainUtils.FMT_DATE_SINGLE)}–${endD.format(ShiftDomainUtils.FMT_DATE_SINGLE)}"
+                        }
+                        val bannerLabel = if (typeLabel != null) {
+                            "$typeLabel • $statusLabel ($dateRangeLabel)"
+                        } else {
+                            "$statusLabel ($dateRangeLabel)"
+                        }
+                        val highlight = CalendarFocusHighlight(
+                            startDate = startD,
+                            endDate = endD,
+                            label = bannerLabel,
+                            accentHex = UiStyleHelper.requestStatusAccentHex(context, resolvedStatusCode),
+                            highlightCells = true
+                        )
+                        val fromRequestsTab = this@openRequestFormSheetInternal.isShown
+                        dialog.dismiss()
+                        mainAct.openCalendarHighlight(
+                            highlight = highlight,
+                            onReturnToReport = if (fromRequestsTab) ({}) else null
+                        )
+                    }
+                }
+            }
+            statusRow.addView(
                 TextView(context).apply {
-                    text = ShiftRequestsHelper.resolveStatusLabelByCode(context, activeState.statusCode, activeState.statusText)
-                    setTextColor(UiStyleHelper.parseColorCached(sFg))
+                    text = statusLabel
+                    setTextColor(sFgColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     setTypeface(typeface, Typeface.BOLD)
-                    background = UiStyleHelper.hairlineBg(context, sBg, 10f, sBd)
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
                 },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            if (mainAct != null) {
+                statusRow.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.req_status_open_calendar)
+                        setTextColor(sFgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        alpha = 0.85f
+                        setPadding(dp(8), 0, 0, 0)
+                    }
+                )
+                statusRow.addView(
+                    ImageView(context).apply {
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, sFg))
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    },
+                    LayoutParams(dp(16), dp(16)).apply {
+                        marginStart = dp(4)
+                    }
+                )
+            }
+            formBox.addView(
+                statusRow,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
             )
         }
@@ -198,6 +273,181 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                 },
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
             )
+        }
+
+        // Pikapohjat (vain uuden toiveen lomakkeessa)
+        var templateBarHost: LinearLayout? = null
+        var swFullDayRef: Switch? = null
+        var btnTimeFromRef: Button? = null
+        var btnTimeToRef: Button? = null
+        var syncTimeVisRef: (() -> Unit)? = null
+        var applyTemplateRef: ((RequestTemplate) -> Unit)? = null
+
+        fun refreshTemplateBar() {
+            val host = templateBarHost ?: return
+            host.removeAllViews()
+            val templates = ShiftRequestsHelper.getTemplates(context)
+            val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
+            val iFgColor = UiStyleHelper.parseColorCached(iFg)
+
+            val chipRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            for (tpl in templates) {
+                val chip = TextView(context).apply {
+                    text = tpl.name
+                    setTextColor(iFgColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    maxLines = 1
+                    background = UiStyleHelper.rippleHairlineBg(context, iBg, 99f, strokeHex = iBd)
+                    setPadding(dp(11), dp(6), dp(11), dp(6))
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        applyTemplateRef?.invoke(tpl)
+                    }
+                    setOnLongClickListener { v ->
+                        UiStyleHelper.performTickHaptic(v)
+                        UiStyleHelper.showConfirmBottomSheet(
+                            context = context,
+                            header = DemoModeHelper.str(context, R.string.req_template_delete_title),
+                            message = DemoModeHelper.str(context, R.string.req_template_delete_body, tpl.name),
+                            positiveLabel = DemoModeHelper.str(context, R.string.ui_99b6ea6d),
+                            style = UiStyleHelper.ConfirmStyle.DANGER,
+                            onPositive = {
+                                ShiftRequestsHelper.deleteTemplate(context, tpl.id)
+                                refreshTemplateBar()
+                            }
+                        )
+                        true
+                    }
+                }
+                chipRow.addView(
+                    chip,
+                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = dp(6)
+                    }
+                )
+            }
+
+            val addChip = TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.req_template_save_btn)
+                setTextColor(secondaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTypeface(typeface, Typeface.BOLD)
+                maxLines = 1
+                background = UiStyleHelper.rippleHairlineBg(context, altBg, 99f)
+                setPadding(dp(11), dp(6), dp(11), dp(6))
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    val curTypeObj = activeState.requestTypes.firstOrNull { o -> o.id == selectedTypeId }
+                    val curTypeLabel = curTypeObj?.let { o -> ShiftRequestsHelper.translateRequestTypeLabel(context, o.label) }.orEmpty()
+                    val defaultName = if (!isFullDay) {
+                        "$curTypeLabel ${timeFrom.format(NativeRequestsView.FMT_TIME)}–${timeTo.format(NativeRequestsView.FMT_TIME)}".trim()
+                    } else {
+                        curTypeLabel.ifEmpty { DemoModeHelper.str(context, R.string.req_template_default_name) }
+                    }
+                    val pRoot = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        setPadding(dp(20), dp(6), dp(20), dp(10))
+                    }
+                    pRoot.addView(
+                        TextView(context).apply {
+                            text = DemoModeHelper.str(context, R.string.req_template_save_title)
+                            setTextColor(accentColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setTypeface(typeface, Typeface.BOLD)
+                            isAllCaps = true
+                            letterSpacing = 0.06f
+                            setPadding(0, 0, 0, dp(8))
+                        }
+                    )
+                    val editName = EditText(context).apply {
+                        setText(defaultName)
+                        setSelection(text.length)
+                        hint = DemoModeHelper.str(context, R.string.req_template_name_hint)
+                        setTextColor(primaryColor)
+                        setHintTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textHintHex(context)))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                        isSingleLine = true
+                        background = UiStyleHelper.hairlineBg(context, altBg, 10f)
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                    }
+                    pRoot.addView(
+                        editName,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+                    )
+                    val pDialog = UiStyleHelper.createBottomSheetDialog(context, pRoot)
+                    val btnSaveTpl = Button(context).apply {
+                        text = DemoModeHelper.str(context, R.string.allowance_salary_save)
+                        isAllCaps = false
+                        setTextColor(UiStyleHelper.onAccentColor())
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.primaryButtonBg(context, 10f)
+                        setOnClickListener { btnV ->
+                            UiStyleHelper.performTickHaptic(btnV)
+                            val tplName = editName.text?.toString().orEmpty().trim()
+                            if (tplName.isEmpty()) return@setOnClickListener
+                            val typeIdSave = selectedTypeId.takeIf { id -> id > 0 }
+                                ?: activeState.requestTypes.firstOrNull()?.id
+                                ?: return@setOnClickListener
+                            val tpl = RequestTemplate(
+                                id = "tpl_${System.currentTimeMillis()}",
+                                name = tplName.take(36),
+                                typeId = typeIdSave,
+                                typeLabel = curTypeObj?.label.orEmpty(),
+                                isFullDay = isFullDay,
+                                timeFrom = timeFrom.format(NativeRequestsView.FMT_TIME),
+                                timeTo = timeTo.format(NativeRequestsView.FMT_TIME),
+                                info = editInfoRef?.text?.toString().orEmpty().trim()
+                            )
+                            ShiftRequestsHelper.saveTemplate(context, tpl)
+                            pDialog.dismiss()
+                            refreshTemplateBar()
+                            Toast.makeText(context, DemoModeHelper.str(context, R.string.req_template_saved_toast), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    pRoot.addView(btnSaveTpl, LayoutParams(LayoutParams.MATCH_PARENT, dp(42)))
+                    pRoot.addView(
+                        UiStyleHelper.createSheetCloseButton(context, pDialog),
+                        LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(4) }
+                    )
+                    pDialog.show()
+                }
+            }
+            chipRow.addView(addChip, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+            val hScroll = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                addView(chipRow)
+            }
+            host.addView(makeLabel(DemoModeHelper.str(context, R.string.req_templates_label)))
+            host.addView(
+                hScroll,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(4)
+                }
+            )
+            host.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(
+                        context,
+                        if (templates.isNotEmpty()) R.string.req_templates_hint else R.string.req_templates_empty_hint
+                    )
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setPadding(dp(2), 0, 0, dp(4))
+                }
+            )
+        }
+
+        if (!isEdit && activeState.canSave) {
+            templateBarHost = LinearLayout(context).apply { orientation = VERTICAL }
+            formBox.addView(templateBarHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            refreshTemplateBar()
         }
 
         // Toivetyyppi
@@ -345,6 +595,10 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
                 )
             }
+            typeRoot.addView(
+                UiStyleHelper.createSheetCloseButton(context, typeDialog, labelRes = R.string.ui_10cb154e),
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(40))
+            )
             typeDialog.show()
         }
 
@@ -355,12 +609,17 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
 
         fun syncTimeAndDateVisibility() {
             val showTimes = !isFullDay
-            timeFromBox.visibility = if (showTimes) View.VISIBLE else View.GONE
-            timeToBox.visibility = if (showTimes) View.VISIBLE else View.GONE
+            val nextTimeVis = if (showTimes) View.VISIBLE else View.GONE
+            val nextDateToVis = if (activeState.isOneDayOnly) View.GONE else View.VISIBLE
+            if (timeFromBox.visibility != nextTimeVis || timeToBox.visibility != nextTimeVis || dateToBox.visibility != nextDateToVis) {
+                UiStyleHelper.beginSmoothLayoutTransition(formBox, 150L)
+            }
+            timeFromBox.visibility = nextTimeVis
+            timeToBox.visibility = nextTimeVis
             if (activeState.isOneDayOnly) {
                 dateTo = dateFrom
             }
-            dateToBox.visibility = if (activeState.isOneDayOnly) View.GONE else View.VISIBLE
+            dateToBox.visibility = nextDateToVis
         }
 
         if (activeState.showFullDaySwitch) {
@@ -382,12 +641,14 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             val swFullDay = Switch(context).apply {
                 isChecked = isFullDay
                 isEnabled = activeState.canSave
+                UiStyleHelper.applySwitchTheme(context, this)
                 setOnCheckedChangeListener { swView, checked ->
                     UiStyleHelper.performTickHaptic(swView)
                     isFullDay = checked
                     syncTimeAndDateVisibility()
                 }
             }
+            swFullDayRef = swFullDay
             fdRow.addView(swFullDay)
             formBox.addView(
                 fdRow,
@@ -443,6 +704,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                 ).show()
             }
         }
+        btnTimeFromRef = btnTimeFrom
         timeFromBox.addView(btnTimeFrom, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         startRow.addView(dateFromBox, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.15f).apply { marginEnd = dp(8) })
@@ -473,7 +735,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                     dateFrom
                 }
                 val initialEnd = if (dateTo.isBefore(minEndDate)) minEndDate else dateTo
-                val picker = DatePickerDialog(
+                val picker = UiStyleHelper.createDatePickerDialog(
                     context, UiStyleHelper.pickerDialogTheme(context),
                     { _, y, m, d ->
                         val picked = LocalDate.of(y, m + 1, d)
@@ -500,7 +762,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             } else {
                 dateFrom
             }
-            val picker = DatePickerDialog(
+            val picker = UiStyleHelper.createDatePickerDialog(
                 context, UiStyleHelper.pickerDialogTheme(context),
                 { _, y, m, d ->
                     val picked = LocalDate.of(y, m + 1, d)
@@ -553,6 +815,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                 ).show()
             }
         }
+        btnTimeToRef = btnTimeTo
         timeToBox.addView(btnTimeTo, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         endRow.addView(dateToBox, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.15f).apply { marginEnd = dp(8) })
@@ -561,7 +824,109 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             endRow,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
         )
+        syncTimeVisRef = ::syncTimeAndDateVisibility
         syncTimeAndDateVisibility()
+
+        applyTemplateRef = applyTpl@{ tpl ->
+            val targetOpt = activeState.requestTypes.firstOrNull { o -> o.id == tpl.typeId }
+                ?: activeState.requestTypes.firstOrNull { o -> o.label.equals(tpl.typeLabel, ignoreCase = true) }
+            if (targetOpt == null && activeState.requestTypes.isNotEmpty()) {
+                Toast.makeText(
+                    context,
+                    DemoModeHelper.str(context, R.string.req_template_type_missing, tpl.name),
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@applyTpl
+            }
+            val parsedFrom = try {
+                val p = tpl.timeFrom.split(":")
+                LocalTime.of(p[0].toInt(), p[1].toInt())
+            } catch (_: Exception) { timeFrom }
+            val parsedTo = try {
+                val p = tpl.timeTo.split(":")
+                LocalTime.of(p[0].toInt(), p[1].toInt())
+            } catch (_: Exception) { timeTo }
+
+            fun applyFieldsLocally() {
+                if (activeState.showFullDaySwitch) {
+                    isFullDay = tpl.isFullDay
+                    swFullDayRef?.isChecked = isFullDay
+                }
+                timeFrom = parsedFrom
+                timeTo = parsedTo
+                btnTimeFromRef?.text = timeFrom.format(fmtHm)
+                btnTimeToRef?.text = timeTo.format(fmtHm)
+                editInfoRef?.setText(tpl.info)
+                syncTimeVisRef?.invoke()
+            }
+
+            if (targetOpt != null && targetOpt.id != selectedTypeId) {
+                if (isDemo) {
+                    selectedTypeId = targetOpt.id
+                    btnType.text = ShiftRequestsHelper.translateRequestTypeLabel(context, targetOpt.label)
+                    applyFieldsLocally()
+                } else {
+                    fun applySwitchedTplState(targetState: RequestFormState) {
+                        val useUsFmt = targetState.dateFromText.contains("/") ||
+                            targetState.hiddenFields["SeriesDateFrom"]?.contains("/") == true
+                        val fmtForState = if (useUsFmt) ShiftDomainUtils.FMT_DATE_US else NativeRequestsView.FMT_DATE
+                        val startStr = dateFrom.format(fmtForState)
+                        val endStr = if (targetState.isOneDayOnly || dateTo.isBefore(dateFrom)) startStr else dateTo.format(fmtForState)
+                        populateForm(
+                            targetState.copy(
+                                isFullDay = if (targetState.showFullDaySwitch) tpl.isFullDay else targetState.isFullDay,
+                                dateFromText = startStr,
+                                dateToText = endStr,
+                                timeFromText = tpl.timeFrom,
+                                timeToText = tpl.timeTo,
+                                infoText = tpl.info
+                            ),
+                            minAllowedDate,
+                            dateFrom
+                        )
+                    }
+                    val cachedTplState = NumeronRequestsApi.getMemoryCachedNewRequestFormTemplate(
+                        context = context,
+                        preselectedDate = dateFrom,
+                        preselectedTypeId = targetOpt.id
+                    )
+                    if (cachedTplState != null) {
+                        applySwitchedTplState(cachedTplState)
+                    } else {
+                        formBox.visibility = View.GONE
+                        loadingBox.visibility = View.VISIBLE
+                        activeFormJob?.cancel()
+                        activeFormJob = scope.launch {
+                            val diskCached = withContext(Dispatchers.IO) {
+                                NumeronRequestsApi.getCachedNewRequestFormTemplate(
+                                    context = context,
+                                    preselectedDate = dateFrom,
+                                    preselectedTypeId = targetOpt.id
+                                )
+                            }
+                            val reloaded = diskCached ?: NumeronRequestsApi.fetchRequestFormState(
+                                context = context,
+                                requestId = null,
+                                preselectedDate = dateFrom,
+                                preselectedTypeId = targetOpt.id
+                            )
+                            if (!dialog.isShowing) return@launch
+                            if (reloaded != null) {
+                                applySwitchedTplState(reloaded)
+                            } else {
+                                selectedTypeId = targetOpt.id
+                                btnType.text = ShiftRequestsHelper.translateRequestTypeLabel(context, targetOpt.label)
+                                loadingBox.visibility = View.GONE
+                                formBox.visibility = View.VISIBLE
+                                applyFieldsLocally()
+                            }
+                        }
+                    }
+                }
+            } else {
+                applyFieldsLocally()
+            }
+        }
 
         // Info-kenttä
         formBox.addView(makeLabel(DemoModeHelper.str(context, R.string.ui_07970f68)))

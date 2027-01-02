@@ -170,4 +170,176 @@ class PeriodBalanceManagerTest {
         assertEquals(YearMonth.of(2026, 12), from1985.first())
         assertEquals(YearMonth.of(2000, 1), from1985.last())
     }
+
+    @Test
+    fun shouldCapturePeriodBaselinePure_capturesOngoingOnceAndLocksAndRespectsRemoval() {
+        val today = LocalDate.of(2027, 1, 1)
+        val ongoingStart = LocalDate.of(2026, 12, 28)
+        val ongoingEnd = LocalDate.of(2027, 1, 17)
+
+        // 1. Meneillään oleva jakso: ensilataus tallentuu
+        assertTrue(
+            PeriodBalanceManager.shouldCapturePeriodBaselinePure(
+                periodStart = ongoingStart,
+                periodEnd = ongoingEnd,
+                today = today,
+                existing = null,
+                monthKey = "2027-01",
+                isRemovedByUser = false
+            )
+        )
+
+        // 2. Jo tallennettua kuukautta ei ylikirjoiteta, mutta puuttuva rajakuukausi täydennetään
+        val partialOngoing = PeriodBaseline(
+            periodStart = ongoingStart,
+            periodEnd = ongoingEnd,
+            plannedDays = mapOf(LocalDate.of(2027, 1, 2) to PlannedDayBaseline(480, "7:00", "15:00")),
+            capturedMonths = setOf("2027-01"),
+            capturedDate = today
+        )
+        assertFalse(
+            PeriodBalanceManager.shouldCapturePeriodBaselinePure(
+                ongoingStart, ongoingEnd, today, partialOngoing, "2027-01", isRemovedByUser = false
+            )
+        )
+        assertTrue(
+            PeriodBalanceManager.shouldCapturePeriodBaselinePure(
+                ongoingStart, ongoingEnd, today, partialOngoing, "2026-12", isRemovedByUser = false
+            )
+        )
+
+        // 3. Kun molemmat kuukaudet ovat kasassa, jakso lukittuu pysyvästi
+        val completeOngoing = partialOngoing.copy(capturedMonths = setOf("2026-12", "2027-01"))
+        assertFalse(
+            PeriodBalanceManager.shouldCapturePeriodBaselinePure(
+                ongoingStart, ongoingEnd, today, completeOngoing, "2027-01", isRemovedByUser = false
+            )
+        )
+
+        // 4. Manuaalinen poisto estää uudelleentallennuksen, ja mennyt jakso ohitetaan aina
+        assertFalse(
+            PeriodBalanceManager.shouldCapturePeriodBaselinePure(
+                ongoingStart, ongoingEnd, today, null, "2027-01", isRemovedByUser = true
+            )
+        )
+        assertFalse(
+            PeriodBalanceManager.shouldCapturePeriodBaselinePure(
+                LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 27), today, null, "2026-12", isRemovedByUser = false
+            )
+        )
+
+        // 5. Kesken jakson tallennettu päivä välittyy tulokseen
+        val eval = PeriodBalanceManager.evaluatePeriodBalancePure(
+            periodStart = ongoingStart,
+            periodEnd = ongoingEnd,
+            baseline = completeOngoing,
+            combinedDayMap = emptyMap(),
+            today = today,
+            now = LocalDateTime.of(2027, 1, 1, 12, 0)
+        )
+        assertEquals(today, eval.capturedMidPeriodDate)
+    }
+
+    @Test
+    fun calendarChangeTracker_openIndicatorsIgnoreAllDayAndOvernightNextDayAndPairMoves() {
+        val zone = ZoneId.of("Europe/Helsinki")
+        fun ms(d: LocalDate, h: Int, m: Int = 0): Long =
+            LocalDateTime.of(d, java.time.LocalTime.of(h, m)).atZone(zone).toInstant().toEpochMilli()
+
+        val nightTue = LocalDate.of(2027, 1, 5)
+        val wed = LocalDate.of(2027, 1, 6)
+        val vacDay = LocalDate.of(2027, 1, 8)
+        val remDay = LocalDate.of(2027, 1, 10)
+        val addDay = LocalDate.of(2027, 1, 12)
+
+        val changes = listOf(
+            // 1. Muuttunut yövuoro ti 21:00 -> ke 07:00 ei saa merkata keskiviikkoa
+            CalendarChangeItem(
+                id = "c_night",
+                type = ChangeType.MODIFIED,
+                calendarId = 1L,
+                eventId = 1L,
+                title = "Yö",
+                startMs = ms(nightTue, 21, 0),
+                endMs = ms(wed, 7, 0),
+                isAllDay = false,
+                prevStartMs = ms(nightTue, 21, 30),
+                prevEndMs = ms(wed, 7, 30)
+            ),
+            // 2. Kokopäiväinen lomamuutos jätetään pois työvuorojen muutosmerkeistä
+            CalendarChangeItem(
+                id = "c_vac",
+                type = ChangeType.MODIFIED,
+                calendarId = 1L,
+                eventId = 2L,
+                title = "Vuosiloma",
+                startMs = ms(vacDay, 0, 0),
+                endMs = ms(vacDay.plusDays(1), 0, 0),
+                isAllDay = true
+            ),
+            // 3. Siirtynyt vuoro: poistettu 10.1. (7:00–15:00) ja lisätty 12.1. (7:00–15:00)
+            CalendarChangeItem(
+                id = "c_rem",
+                type = ChangeType.REMOVED,
+                calendarId = 1L,
+                eventId = null,
+                title = "Aamu",
+                startMs = ms(remDay, 7, 0),
+                endMs = ms(remDay, 15, 0),
+                isAllDay = false,
+                prevStartMs = ms(remDay, 7, 0),
+                prevEndMs = ms(remDay, 15, 0)
+            ),
+            CalendarChangeItem(
+                id = "c_add",
+                type = ChangeType.ADDED,
+                calendarId = 1L,
+                eventId = 3L,
+                title = "Aamu",
+                startMs = ms(addDay, 7, 0),
+                endMs = ms(addDay, 15, 0),
+                isAllDay = false
+            )
+        )
+
+        val ind = CalendarChangeTracker.buildOpenChangeIndicatorsPure(changes, zone)
+        assertTrue(nightTue in ind.modifiedDates)
+        assertFalse(wed in ind.modifiedDates)
+        assertFalse(vacDay in ind.modifiedDates)
+        assertEquals("21:30" to "7:30", ind.modifiedPrevTimesByDate[nightTue])
+        assertTrue(addDay in ind.addedDates)
+        assertEquals("7:00" to "15:00", ind.removedByDate[remDay])
+        assertEquals(addDay, ind.relatedMoveDates[remDay])
+        assertEquals(remDay, ind.relatedMoveDates[addDay])
+    }
+
+    @Test
+    fun resolveBoundaryExtraMonths_fetchesOngoingPeriodPreviousMonthOnceUnlessCached() {
+        val anchor = LocalDate.of(2026, 12, 28)
+        val today = LocalDate.of(2027, 1, 2)
+        val janShifts = listOf(
+            WorkShift("Aamu", LocalDateTime.of(2027, 1, 2, 7, 0), LocalDateTime.of(2027, 1, 2, 15, 0))
+        )
+        val fetched = setOf(YearMonth.of(2027, 1), YearMonth.of(2027, 2))
+
+        // Kun joulukuuta ei ole välimuistissa, meneillään olevan jakson (28.12.–17.1.) alkukuukausi haetaan
+        val extraUncached = ShiftSyncCoordinator.resolveBoundaryExtraMonths(
+            shifts = janShifts,
+            fetchedMonths = fetched,
+            anchorMonday = anchor,
+            today = today,
+            cachedPastMonths = emptySet()
+        )
+        assertEquals(setOf(YearMonth.of(2026, 12)), extraUncached)
+
+        // Kun joulukuu on jo välimuistissa, turhaa uusintahakua ei tehdä
+        val extraCached = ShiftSyncCoordinator.resolveBoundaryExtraMonths(
+            shifts = janShifts,
+            fetchedMonths = fetched,
+            anchorMonday = anchor,
+            today = today,
+            cachedPastMonths = setOf(YearMonth.of(2026, 12))
+        )
+        assertTrue(extraCached.isEmpty())
+    }
 }

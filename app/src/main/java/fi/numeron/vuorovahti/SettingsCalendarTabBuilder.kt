@@ -18,11 +18,8 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.core.widget.doAfterTextChanged
 
 internal data class SettingsCalendarTabResult(
@@ -220,7 +217,11 @@ internal object SettingsCalendarTabBuilder {
             availableCalendars = cals
             val hasCalPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
-            btnGrantCalPerm.visibility = if (hasCalPerm) View.GONE else View.VISIBLE
+            val nextCalPermVis = if (hasCalPerm) View.GONE else View.VISIBLE
+            if (btnGrantCalPerm.visibility != nextCalPermVis) {
+                UiStyleHelper.beginSmoothLayoutTransition(calDetailsContainer, 145L)
+                btnGrantCalPerm.visibility = nextCalPermVis
+            }
             if (cals.isNotEmpty()) {
                 val targetId = selectedCalendarOption?.id ?: prefs.getLong(PrefKeys.CALENDAR_ID, -1L)
                 val idx = cals.indexOfFirst { it.id == targetId }
@@ -505,7 +506,11 @@ internal object SettingsCalendarTabBuilder {
                 context,
                 Manifest.permission.READ_CALENDAR
             ) == PackageManager.PERMISSION_GRANTED
-            btnGrantReadCalPerm.visibility = if (hasReadPerm) View.GONE else View.VISIBLE
+            val nextReadPermVis = if (hasReadPerm) View.GONE else View.VISIBLE
+            if (btnGrantReadCalPerm.visibility != nextReadPermVis) {
+                UiStyleHelper.beginSmoothLayoutTransition(conflictDetailsContainer, 145L)
+                btnGrantReadCalPerm.visibility = nextReadPermVis
+            }
             val validIds = cals.mapTo(HashSet()) { it.id }
             if (!readableInitialized) {
                 readableInitialized = true
@@ -618,49 +623,12 @@ internal object SettingsCalendarTabBuilder {
         }
 
         val initialPeriodBalance = prefs.getBoolean(PeriodBalanceManager.PREF_ENABLED, true)
-        val balanceResetContainer = ui.createCollapsibleContainer(initialPeriodBalance)
         val switchPeriodBalance = ui.createToggleRow(
             parent = periodBalanceContainer,
             title = DemoModeHelper.str(context, R.string.ui_e706a128),
             subtitle = DemoModeHelper.str(context, R.string.ui_7d97999e),
             initialChecked = initialPeriodBalance
-        ) { enabled ->
-            ui.animateCollapsibleSection(balanceResetContainer, enabled)
-        }
-        val btnResetBalance = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.settings_reset_balance_btn)
-            ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeTextSecondary)
-            (layoutParams as? LinearLayout.LayoutParams)?.apply {
-                topMargin = context.dp(4)
-                bottomMargin = context.dp(4)
-            }
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                ui.showConfirmSheet(
-                    header = DemoModeHelper.str(context, R.string.settings_reset_balance_title),
-                    message = DemoModeHelper.str(context, R.string.settings_reset_balance_msg),
-                    positiveLabel = DemoModeHelper.str(context, R.string.ui_66f0683e),
-                    negativeLabel = DemoModeHelper.str(context, R.string.ui_10cb154e),
-                    positiveDanger = true,
-                    onPositive = {
-                        val appCtx = context.applicationContext
-                        AppCoroutines.launchIo {
-                            PeriodBalanceManager.clearAllBaselines(appCtx)
-                            withContext(Dispatchers.Main) {
-                                Toast.makeText(
-                                    appCtx,
-                                    DemoModeHelper.str(appCtx, R.string.settings_reset_balance_done),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                    },
-                    onNegative = {}
-                )
-            }
-        }
-        balanceResetContainer.addView(btnResetBalance)
-        periodBalanceContainer.addView(balanceResetContainer)
+        )
         displayCard.addView(periodBalanceContainer)
 
         val initialShowHolidays = prefs.getBoolean(PrefKeys.SHOW_FINNISH_HOLIDAYS, true)
@@ -708,7 +676,11 @@ internal object SettingsCalendarTabBuilder {
         }
         fun updateHomeUnitWarn() {
             val needWarn = editHomeUnit.text.toString().trim().length < 2
-            tvHomeUnitWarn.visibility = if (needWarn) View.VISIBLE else View.GONE
+            val nextWarnVis = if (needWarn) View.VISIBLE else View.GONE
+            if (tvHomeUnitWarn.visibility != nextWarnVis) {
+                UiStyleHelper.beginSmoothLayoutTransition(otherDetailsContainer, 145L)
+                tvHomeUnitWarn.visibility = nextWarnVis
+            }
         }
         updateHomeUnitWarn()
         otherDetailsContainer.addView(tvHomeUnitWarn)
@@ -819,8 +791,8 @@ internal object SettingsCalendarTabBuilder {
         displayCard.addView(otherDetailsContainer)
 
         secCal.removeAllViews()
-        secCal.addView(calActionsCard)
         secCal.addView(calCard)
+        secCal.addView(calActionsCard)
         secCal.addView(conflictCard)
         secCal.addView(displayCard)
         secCal.addView(colorsCard)

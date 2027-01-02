@@ -181,6 +181,7 @@ object ScheduleShareHelper {
         val showHolidays = prefs.getBoolean(PrefKeys.SHOW_FINNISH_HOLIDAYS, true)
         val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
         val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
+        val unitMergeMap = ShiftDomainUtils.getUnitMergeMap(context)
         val dows = ShiftDomainUtils.getWeekdaysShort(context)
 
         val sb = StringBuilder()
@@ -206,7 +207,7 @@ object ScheduleShareHelper {
                     shiftCount++
                     totalMin += shiftDurationMinutes(d, s)
                     val isOtherLoc = highlightOther && s.location.isNotBlank() &&
-                        ShiftDomainUtils.isOtherLocation(homeUnit, s.location, s.rawTitle)
+                        ShiftDomainUtils.isOtherLocation(homeUnit, unitMergeMap, s.location, s.rawTitle)
                     val prefix = if (isOtherLoc) "↗ " else ""
                     val displayLoc = ShiftDomainUtils.formatDisplayLocation(context, s.location, homeUnit)
                     val loc = displayLoc.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
@@ -337,6 +338,7 @@ object ScheduleShareHelper {
         val showHolidays = prefs.getBoolean(PrefKeys.SHOW_FINNISH_HOLIDAYS, true)
         val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
         val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
+        val unitMergeMap = ShiftDomainUtils.getUnitMergeMap(context)
         val otherLocBarColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherLocationBarHex(context))
         val tintedShifts = UiStyleHelper.isTintedShifts(context)
         val isLightPng = UiStyleHelper.isLight(context)
@@ -464,7 +466,7 @@ object ScheduleShareHelper {
                 canvas.drawRoundRect(rect, 10f, 10f, fillPaint)
 
                 val cellHasOtherLoc = inRange && highlightOther && dayData?.shifts?.any { sh ->
-                    sh.location.isNotBlank() && ShiftDomainUtils.isOtherLocation(homeUnit, sh.location, sh.rawTitle)
+                    sh.location.isNotBlank() && ShiftDomainUtils.isOtherLocation(homeUnit, unitMergeMap, sh.location, sh.rawTitle)
                 } == true
                 if (cellHasOtherLoc) {
                     fillPaint.color = otherLocBarColor
@@ -542,9 +544,9 @@ object ScheduleShareHelper {
                         smallPaint.color = absFgColor
                         val parsedAbsTime = ShiftDomainUtils.parseAbsenceTimeRange(absItem.title)
                         val displayLabel = if (parsedAbsTime != null) {
-                            "${parsedAbsTime.startText}–${parsedAbsTime.endText} ${ShiftDomainUtils.compactAbsenceCellLabel(absItem.title, hasTimeRange = true, en = en)}"
+                            "${parsedAbsTime.startText}–${parsedAbsTime.endText} ${ShiftDomainUtils.compactAbsenceCellLabel(context, absItem.title, hasTimeRange = true)}"
                         } else {
-                            ShiftDomainUtils.compactAbsenceCellLabel(absItem.title, hasTimeRange = false, en = en)
+                            ShiftDomainUtils.compactAbsenceCellLabel(context, absItem.title, hasTimeRange = false)
                         }
                         val clipped = clipText(displayLabel, smallPaint, colW - 22f)
                         canvas.drawText(clipped, x + 11f, itemY + 20f, smallPaint)
