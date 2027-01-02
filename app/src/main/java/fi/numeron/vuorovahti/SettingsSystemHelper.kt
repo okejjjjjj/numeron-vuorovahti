@@ -1,6 +1,9 @@
 package fi.numeron.vuorovahti
 
 import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -208,6 +211,24 @@ internal object SettingsSystemHelper {
         } else {
             launchSystemSettingsIntent(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
         }
+    }
+
+    fun requestPinWidget(context: Context, providerClass: Class<out AppWidgetProvider>) {
+        val appCtx = context.applicationContext
+        try {
+            val awm = AppWidgetManager.getInstance(appCtx)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && awm.isRequestPinAppWidgetSupported) {
+                val component = ComponentName(appCtx, providerClass)
+                val requested = awm.requestPinAppWidget(component, null, null)
+                if (requested) return
+            }
+        } catch (_: Exception) {
+        }
+        Toast.makeText(
+            context,
+            DemoModeHelper.str(context, R.string.settings_widget_pin_unsupported),
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     fun areAppNotificationsAllowed(context: Context): Boolean {

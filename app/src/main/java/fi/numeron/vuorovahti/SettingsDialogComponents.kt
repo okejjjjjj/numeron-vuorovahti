@@ -921,6 +921,156 @@ internal class SettingsUiKit(private val context: Context) {
         sheet.show()
     }
 
+    fun createOrgPickerButton(editOrg: EditText): LinearLayout {
+        val labelTv = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        val chevronIv = android.widget.ImageView(context).apply {
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, themeTextMuted, 18))
+            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+        }
+        fun refreshPickerLabel() {
+            val matched = UrlNormalizer.findKnownOrganization(editOrg.text?.toString())
+            if (matched != null) {
+                labelTv.text = "${matched.displayName} (${matched.slug})"
+                labelTv.setTextColor(primaryTextColor)
+            } else {
+                labelTv.text = DemoModeHelper.str(context, R.string.org_picker_placeholder)
+                labelTv.setTextColor(mutedTextColor)
+            }
+        }
+        refreshPickerLabel()
+        editOrg.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                refreshPickerLabel()
+            }
+        })
+
+        val pickerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiStyleHelper.rippleHairlineBg(context, themeCardAltHex, 12f, strokeHex = themeBorderHex)
+            setPadding(dp(14), dp(11), dp(12), dp(11))
+            addView(labelTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+            addView(chevronIv, LinearLayout.LayoutParams(dp(18), dp(18)))
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                val sheetRoot = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(20), dp(6), dp(20), dp(10))
+                }
+                sheetRoot.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.org_picker_sheet_title)
+                        setTextColor(accentColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        letterSpacing = 0.06f
+                        setPadding(0, 0, 0, dp(10))
+                    }
+                )
+                val sheetDialog = UiStyleHelper.createBottomSheetDialog(context, sheetRoot, accentHex = themeAccent)
+                val currentMatched = UrlNormalizer.findKnownOrganization(editOrg.text?.toString())
+                val (infoBg, infoBd, _) = infoColors
+
+                for (org in UrlNormalizer.KNOWN_ORGANIZATIONS) {
+                    val isSelected = currentMatched?.slug == org.slug
+                    val optRow = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = if (isSelected) {
+                            UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)
+                        } else {
+                            UiStyleHelper.rippleHairlineBg(context, themeCardAltHex, 12f, strokeHex = null)
+                        }
+                        setPadding(dp(14), dp(10), dp(14), dp(10))
+                        setOnClickListener { v ->
+                            UiStyleHelper.performTickHaptic(v)
+                            sheetDialog.dismiss()
+                            editOrg.setText(org.slug)
+                            editOrg.setSelection(org.slug.length)
+                        }
+                    }
+                    optRow.addView(
+                        TextView(context).apply {
+                            text = org.displayName
+                            setTextColor(primaryTextColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                            setTypeface(typeface, Typeface.BOLD)
+                        }
+                    )
+                    val subTxt = if (org.subtitle.isNotEmpty() && !org.subtitle.contains(".numeronwfm.")) {
+                        "${org.subtitle} • ${org.slug}.numeronwfm.com"
+                    } else {
+                        "${org.slug}.numeronwfm.com"
+                    }
+                    optRow.addView(
+                        TextView(context).apply {
+                            text = subTxt
+                            setTextColor(mutedTextColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                            setPadding(0, dp(2), 0, 0)
+                        }
+                    )
+                    sheetRoot.addView(
+                        optRow,
+                        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = dp(7)
+                        }
+                    )
+                }
+
+                val otherRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = UiStyleHelper.rippleHairlineBg(context, themeCardAltHex, 12f, strokeHex = themeBorderHex)
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    setOnClickListener { v ->
+                        UiStyleHelper.performTickHaptic(v)
+                        sheetDialog.dismiss()
+                        if (UrlNormalizer.findKnownOrganization(editOrg.text?.toString()) != null) {
+                            editOrg.setText("")
+                        }
+                        editOrg.requestFocus()
+                        editOrg.setSelection(editOrg.text?.length ?: 0)
+                    }
+                }
+                otherRow.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.org_picker_other_title)
+                        setTextColor(primaryTextColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        setTypeface(typeface, Typeface.BOLD)
+                    }
+                )
+                otherRow.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.org_picker_other_sub)
+                        setTextColor(mutedTextColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setPadding(0, dp(2), 0, 0)
+                    }
+                )
+                sheetRoot.addView(
+                    otherRow,
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(2)
+                        bottomMargin = dp(6)
+                    }
+                )
+                sheetRoot.addView(
+                    UiStyleHelper.createSheetCloseButton(context, sheetDialog),
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40))
+                )
+                sheetDialog.show()
+            }
+        }
+        return pickerRow
+    }
+
     fun updateOrgUrlPreview(rawInput: String, tvOrgPreview: TextView) {
         val raw = rawInput.trim()
         if (raw.isEmpty()) {

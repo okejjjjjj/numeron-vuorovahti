@@ -2,7 +2,31 @@ package fi.numeron.vuorovahti
 
 import android.content.Context
 
+data class KnownOrganization(
+    val displayName: String,
+    val slug: String,
+    val subtitle: String = ""
+)
+
 object UrlNormalizer {
+
+    val KNOWN_ORGANIZATIONS: List<KnownOrganization> = listOf(
+        KnownOrganization("LUVN", "luvn", "Länsi-Uudenmaan hyvinvointialue"),
+        KnownOrganization("Mehiläinen", "mehilainen", "mehilainen.numeronwfm.com"),
+        KnownOrganization("Oma Häme", "omahame", "Kanta-Hämeen hyvinvointialue"),
+        KnownOrganization("Pirha", "pirha", "Pirkanmaan hyvinvointialue"),
+        KnownOrganization("Päijät-Häme", "paijatha", "Päijät-Hämeen hyvinvointialue"),
+        KnownOrganization("Siun sote", "siunsote", "Pohjois-Karjalan hyvinvointialue"),
+        KnownOrganization("Treili", "treili", "treili.numeronwfm.com")
+    )
+
+    fun findKnownOrganization(rawInput: String?): KnownOrganization? {
+        val norm = normalizeOrgUrl(rawInput)
+        if (norm.isBlank() || norm == "demo") return null
+        return KNOWN_ORGANIZATIONS.firstOrNull { org ->
+            norm.equals("https://${org.slug}.numeronwfm.com", ignoreCase = true)
+        }
+    }
 
     private val WHITESPACE_REGEX = ShiftDomainUtils.MULTI_SPACE_REGEX
     private val NON_SLUG_REGEX = Regex("[^a-z0-9-]")

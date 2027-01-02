@@ -478,9 +478,27 @@ internal fun NativeShiftsView.buildWeekListCore(
                 background = UiStyleHelper.rippleHairlineBg(context, btnBg, 99f)
                 alpha = if (hasDayExtra) 0.95f else 0.72f
                 contentDescription = DemoModeHelper.str(context, R.string.day_add_menu_title)
+                val canAddReqForDay = (DemoModeHelper.isDemoEnabled(context) || UrlNormalizer.getSavedBaseUrl(context).isNotBlank()) &&
+                    !isNewRequestBlockedForPeriod(entry.date)
+                val addReqAction: (() -> Unit)? = if (canAddReqForDay) {
+                    {
+                        onBeforeReturnAction?.invoke()
+                        onOpenRequestSheet(
+                            entry.date,
+                            null,
+                            DemoModeHelper.str(context, R.string.req_new_for_date, entry.date.format(FMT_DATE_PADDED))
+                        )
+                    }
+                } else {
+                    null
+                }
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
-                    DayExtrasDialogs.showAddChooserDialog(context, entry.date) {
+                    DayExtrasDialogs.showAddChooserDialog(
+                        context = context,
+                        date = entry.date,
+                        onAddRequest = addReqAction
+                    ) {
                         renderCalendarGridIfChanged()
                         renderEntries(entries, entry.date, cachedUserRequests)
                         if (ShiftAllowanceHelper.isSalaryEstimatesActive(context) && ShiftAllowanceHelper.isPaydayConfigured(context)) {
@@ -506,34 +524,6 @@ internal fun NativeShiftsView.buildWeekListCore(
                     marginStart = dp(6)
                 }
             )
-
-            if ((DemoModeHelper.isDemoEnabled(context) || UrlNormalizer.getSavedBaseUrl(context).isNotBlank()) &&
-                !isNewRequestBlockedForPeriod(entry.date)
-            ) {
-                val quickAddChip = TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.ui_0e466331)
-                    setTextColor(softColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    background = UiStyleHelper.rippleHairlineBg(context, btnBg, 99f)
-                    setPadding(dp(8), dp(3), dp(8), dp(3))
-                    setOnClickListener {
-                        UiStyleHelper.performTickHaptic(it)
-                        onBeforeReturnAction?.invoke()
-                        onOpenRequestSheet(
-                            entry.date,
-                            null,
-                            DemoModeHelper.str(context, R.string.req_new_for_date, entry.date.format(FMT_DATE_PADDED))
-                        )
-                    }
-                }
-                dayHeaderRow.addView(
-                    quickAddChip,
-                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                        marginStart = dp(6)
-                    }
-                )
-            }
             dayCard.addView(dayHeaderRow)
 
             val paydayGroup = paydayGroupsByDate[entry.date]

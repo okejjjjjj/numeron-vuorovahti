@@ -307,6 +307,12 @@ internal object SettingsConnectionTabBuilder {
             isSingleLine = true
             ui.styleEditText(this)
         }
+        authFormContainer.addView(
+            ui.createOrgPickerButton(editOrg),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = context.dp(8)
+            }
+        )
         authFormContainer.addView(editOrg)
         val tvOrgPreview = TextView(context).apply {
             setTextColor(ui.accentColor)
@@ -1066,10 +1072,41 @@ internal object SettingsConnectionTabBuilder {
             backupCard.addView(btnImportBackup)
         }
 
+        val widgetCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.settings_widgets_card_title))
+        widgetCard.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.settings_widgets_card_sub)
+                setTextColor(ui.mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setPadding(0, 0, 0, context.dp(8))
+            }
+        )
+        widgetCard.addView(
+            Button(context).apply {
+                text = DemoModeHelper.str(context, R.string.settings_widget_pin_shift_btn)
+                ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeAccent)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    SettingsSystemHelper.requestPinWidget(context, ShiftWidgetProvider::class.java)
+                }
+            }
+        )
+        widgetCard.addView(
+            Button(context).apply {
+                text = DemoModeHelper.str(context, R.string.settings_widget_pin_week_btn)
+                ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeAccent)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    SettingsSystemHelper.requestPinWidget(context, ShiftWeekStripWidgetProvider::class.java)
+                }
+            }
+        )
+
         secConn.removeAllViews()
         secConn.addView(authCard)
         secConn.addView(salaryCard)
         secConn.addView(themeCard)
+        secConn.addView(widgetCard)
         secConn.addView(pastFetchCard)
         secConn.addView(bulletinsSettingsCard)
         secConn.addView(statusCard)

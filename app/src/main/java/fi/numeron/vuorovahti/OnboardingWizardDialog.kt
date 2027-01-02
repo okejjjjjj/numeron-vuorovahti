@@ -573,6 +573,12 @@ internal object OnboardingWizardDialog {
             isSingleLine = true
             ui.styleEditText(this)
         }
+        authCard.addView(
+            ui.createOrgPickerButton(editOrg),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = ui.dp(8)
+            }
+        )
         authCard.addView(editOrg)
 
         val tvOrgPreview = TextView(context).apply {

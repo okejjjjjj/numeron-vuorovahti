@@ -150,6 +150,7 @@
     <string name="ui_13412fb8">Toivetyyppi</string>
     <string name="ui_269f1819">Valitse toivetyyppi</string>
     <string name="ui_70843fd1">VALITSE TOIVETYYPPI</string>
+    <string name="req_type_show_all_more">Näytä kaikki vaihtoehdot (+%1$d)</string>
     <string name="ui_7cd482c7">Koko päivän</string>
     <string name="ui_407d153f">Alkaa</string>
     <string name="ui_a0858a14">Alkaa klo</string>
@@ -227,6 +228,18 @@
     <string name="ui_c31d1f3f">Kotiyksikkö (useampi pilkulla erotettuna)</string>
     <string name="ui_3bf6949d">esim. K-talo, 2576</string>
     <string name="ui_9de8ef69">Muistutukset ja ilmoitukset</string>
+    <string name="notif_health_ok_title">Muistutukset toimivat luotettavasti</string>
+    <string name="notif_health_ok_sub">Ilmoitukset ja tarkat hälytykset on sallittu, ja virransäästö on pois päältä.</string>
+    <string name="notif_health_warn_title">Puhelin saattaa estää muistutuksia</string>
+    <string name="notif_health_fix_notif_sub">Ilmoituslupa puuttuu – vuoromuistutukset eivät näy ennen kuin sallit ilmoitukset.</string>
+    <string name="notif_health_fix_exact_sub">Tarkat hälytykset puuttuvat – puhelin voi viivästyttää muistutuksia.</string>
+    <string name="notif_health_fix_battery_sub">Virransäästö on päällä – puhelin saattaa sammuttaa taustamuistutukset.</string>
+    <string name="notif_health_fix_btn">Korjaa nyt</string>
+    <string name="settings_widgets_card_title">ALOITUSNÄYTÖN WIDGETIT</string>
+    <string name="settings_widgets_card_sub">Lisää vuorokortti ja pikaleimaus suoraan puhelimen aloitusnäytölle yhdellä napautuksella.</string>
+    <string name="settings_widget_pin_shift_btn">Lisää seuraavan vuoron widgetti</string>
+    <string name="settings_widget_pin_week_btn">Lisää 7 päivän viikkonauha</string>
+    <string name="settings_widget_pin_unsupported">Lisää widgetti pitämällä aloitusnäyttöä pohjassa ja valitsemalla Widgetit → Numeron Vuorovahti.</string>
     <string name="ui_fb1acf52">Työvuorojen leimausmuistutukset</string>
     <string name="ui_f92cc78b">Ilmoitus ennen vuoron alkua ja loppua pikaleimauspainikkeella</string>
     <string name="ui_1ec9e937">Muistutus ennen vuoroa</string>
@@ -923,6 +936,10 @@
     <string name="onb_step1_sub">Syötä organisaatiosi Numeron-tunnus sekä kirjautumistietosi. Tunnukset pysyvät salattuina vain omalla laitteellasi.</string>
     <string name="onb_auth_backup_restored_info">Varmuuskopio palautettu. Tietoturvasyistä organisaatio, käyttäjätunnus ja salasana eivät sisälly varmuuskopioon – syötä ne nyt kerran. Asetuksesi, muistiinpanosi ja arkistosi ovat jo tallessa.</string>
     <string name="onb_org_hint">esim. omaorganisaatio tai oma.numeronwfm.com</string>
+    <string name="org_picker_placeholder">Valitse organisaatio listalta…</string>
+    <string name="org_picker_sheet_title">VALITSE ORGANISAATIO</string>
+    <string name="org_picker_other_title">Muu organisaatio (syötä itse)</string>
+    <string name="org_picker_other_sub">Kirjoita organisaation osoite tai tunnus alla olevaan kenttään</string>
     <string name="onb_auth_incomplete_warn">Täytä organisaatio, käyttäjätunnus ja salasana tai paina Ohita.</string>
     <string name="onb_step2_title">Vuorohistoria taustalla</string>
     <string name="onb_step2_sub">Haluatko hakea aiempien kuukausien työvuorot valmiiksi vuosikoostetta, tilastoja ja loma-arvioita varten?</string>
@@ -995,8 +1012,8 @@
     <string name="day_note_prefix">Muistiinpano: %1$s</string>
     <string name="backup_section_title">Varmuuskopiointi (JSON)</string>
     <string name="backup_section_desc">Vie tai palauta sovelluksen asetukset (mm. värikoodit, kotiyksikkö, ilmoitukset, palkka- ja veroprosenttihistoria, yksikköyhdistämiset), omat muistiinpanot, saldopohjat ja vuosiarkisto yhtenä JSON-tiedostona. Salasanoja tai kirjautumistietoja ei koskaan tallenneta tiedostoon.</string>
-    <string name="backup_btn_export">Vie varmuuskopio (JSON)</string>
-    <string name="backup_btn_import">Tuo varmuuskopio (JSON)</string>
+    <string name="backup_btn_export">Tallenna asetukset tiedostoon</string>
+    <string name="backup_btn_import">Palauta tiedostosta</string>
     <string name="backup_export_chooser_title">Tallenna tai jaa varmuuskopio</string>
     <string name="backup_export_failed">Varmuuskopion vienti epäonnistui.</string>
     <string name="backup_import_read_error">Valittua tiedostoa ei voitu lukea.</string>
@@ -1470,6 +1487,8 @@
     <string name="day_add_opt_comp">Kertakorvaus (€)</string>
     <string name="day_add_opt_comp_edit">Muokkaa kertakorvausta (€)</string>
     <string name="day_add_opt_comp_sub">Esim. hälytysraha, vuoronvaihtokorvaus</string>
+    <string name="day_add_opt_request">Lisää toive</string>
+    <string name="day_add_opt_request_sub">Lähetä vuoro- tai lomatoive tälle päivälle</string>
     <string name="day_comp_dialog_title">KERTAKORVAUS</string>
     <string name="day_comp_dialog_sub">Lisää päivälle euromääräinen kertakorvaus (esim. hälytysraha).</string>
     <string name="day_comp_amount_label">Summa (€)</string>

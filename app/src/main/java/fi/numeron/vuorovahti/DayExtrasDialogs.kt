@@ -27,6 +27,7 @@ internal object DayExtrasDialogs {
         context: Context,
         date: LocalDate,
         numeronComments: List<String> = emptyList(),
+        onAddRequest: (() -> Unit)? = null,
         onChanged: () -> Unit
     ) {
         val existingNote = DayNotesManager.getNote(context, date)
@@ -120,6 +121,14 @@ internal object DayExtrasDialogs {
             sub = DemoModeHelper.str(context, R.string.day_add_opt_comp_sub),
             badgeColorHex = UiStyleHelper.compensationDotHex(context)
         ) { showCompensationEditorDialog(context, date, onChanged) }
+
+        if (onAddRequest != null) {
+            addChoiceRow(
+                title = DemoModeHelper.str(context, R.string.day_add_opt_request),
+                sub = DemoModeHelper.str(context, R.string.day_add_opt_request_sub),
+                badgeColorHex = UiStyleHelper.accentHex(context)
+            ) { onAddRequest.invoke() }
+        }
 
         chooserRoot.addView(
             UiStyleHelper.createSheetCloseButton(context, chooserDialog),

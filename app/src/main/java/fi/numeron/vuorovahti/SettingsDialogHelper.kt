@@ -6,6 +6,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -88,6 +89,10 @@ object SettingsDialogHelper {
         val negTextColor = ui.negTextColor
         val warnIconColor = ui.warnIconColor
 
+        val isWideLandscape =
+            context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+                context.resources.configuration.screenWidthDp >= 600
+
         val rootContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgColor)
@@ -98,44 +103,65 @@ object SettingsDialogHelper {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(cardColor)
-            setPadding(context.dp(18), context.dp(16), context.dp(16), context.dp(12))
+            setPadding(
+                context.dp(18),
+                context.dp(if (isWideLandscape) 8 else 16),
+                context.dp(16),
+                context.dp(if (isWideLandscape) 8 else 12)
+            )
         }
         val headerTitleCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = if (isWideLandscape) {
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginEnd = context.dp(16)
+                }
+            } else {
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
         }
         headerTitleCol.addView(TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.nav_settings)
-            textSize = 20f
+            textSize = if (isWideLandscape) 18f else 20f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(primaryTextColor)
         })
-        headerTitleCol.addView(TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.app_name)
-            textSize = 12f
-            setTextColor(mutedTextColor)
-            setPadding(0, context.dp(1), 0, 0)
-        })
+        if (!isWideLandscape) {
+            headerTitleCol.addView(TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.app_name)
+                textSize = 12f
+                setTextColor(mutedTextColor)
+                setPadding(0, context.dp(1), 0, 0)
+            })
+        }
         headerBar.addView(headerTitleCol)
 
         var dialogRef: Dialog? = null
         var isDialogDismissed = false
 
-
-
-        rootContainer.addView(headerBar)
-
         // === 4 VÄLILEHDEN SEGMENTTIPALKKI ===
-        val tabBarHost = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(cardColor)
-            setPadding(context.dp(12), context.dp(2), context.dp(12), context.dp(10))
-        }
         val tabBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
             applyTheme(themeCardAltHex)
         }
-        tabBarHost.addView(tabBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        rootContainer.addView(tabBarHost)
+        if (isWideLandscape) {
+            headerBar.addView(
+                tabBar,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            rootContainer.addView(headerBar)
+        } else {
+            rootContainer.addView(headerBar)
+            val tabBarHost = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(cardColor)
+                setPadding(context.dp(12), context.dp(2), context.dp(12), context.dp(10))
+            }
+            tabBarHost.addView(tabBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            rootContainer.addView(tabBarHost)
+        }
 
         val divider = View(context).apply {
             setBackgroundColor(borderColor)
@@ -462,6 +488,7 @@ object SettingsDialogHelper {
         val notifPermValueTv = notifTab.notifPermValueTv
         val notifPermSubTv = notifTab.notifPermSubTv
         val livePillStatusPair = notifTab.livePillStatusPair
+        val updateNotifHealthBanner = notifTab.updateHealthBanner
 
         // =====================================================================
         // OSIO 4: TIETOJA & TUKI (secAbout) -> SettingsAboutTabBuilder.kt
@@ -480,6 +507,52 @@ object SettingsDialogHelper {
         )
         val billingHelper = aboutTab.billingHelper
         val versionSubTv = aboutTab.versionSubTv
+
+        if (isWideLandscape) {
+            fun arrangeSectionInTwoColumns(sec: LinearLayout) {
+                val count = sec.childCount
+                if (count < 2) return
+                val children = ArrayList<View>(count)
+                for (i in 0 until count) {
+                    children.add(sec.getChildAt(i))
+                }
+                sec.removeAllViews()
+                val columnsRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    isBaselineAligned = false
+                }
+                val leftCol = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                }
+                val rightCol = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                }
+                val halfGap = context.dp(6)
+                columnsRow.addView(
+                    leftCol,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = halfGap
+                    }
+                )
+                columnsRow.addView(
+                    rightCol,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginStart = halfGap
+                    }
+                )
+                children.forEachIndexed { idx, child ->
+                    if (idx % 2 == 0) leftCol.addView(child) else rightCol.addView(child)
+                }
+                sec.addView(
+                    columnsRow,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+            }
+            arrangeSectionInTwoColumns(secConn)
+            arrangeSectionInTwoColumns(secCal)
+            arrangeSectionInTwoColumns(secNotif)
+            arrangeSectionInTwoColumns(secAbout)
+        }
 
         // === ALAPALKKI ===
         val bottomDivider = View(context).apply {
@@ -527,14 +600,18 @@ object SettingsDialogHelper {
         // Kokoruudun dialogi
         val dialog = Dialog(context)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val headerBaseTop = context.dp(16)
+        val headerBaseTop = context.dp(if (isWideLandscape) 8 else 16)
         val headerBaseStart = context.dp(18)
         val headerBaseEnd = context.dp(16)
-        val headerBaseBottom = context.dp(12)
+        val headerBaseBottom = context.dp(if (isWideLandscape) 8 else 12)
+        val contentBaseStart = context.dp(14)
+        val contentBaseTop = context.dp(12)
+        val contentBaseEnd = context.dp(14)
+        val contentBaseBottom = context.dp(16)
         val footerBaseStart = context.dp(16)
-        val footerBaseTop = context.dp(10)
+        val footerBaseTop = context.dp(if (isWideLandscape) 6 else 10)
         val footerBaseEnd = context.dp(16)
-        val footerBaseBottom = context.dp(12)
+        val footerBaseBottom = context.dp(if (isWideLandscape) 8 else 12)
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, windowInsets ->
             val sysInsets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -546,6 +623,12 @@ object SettingsDialogHelper {
                 headerBaseTop + sysInsets.top,
                 headerBaseEnd + sysInsets.right,
                 headerBaseBottom
+            )
+            contentRoot.setPadding(
+                contentBaseStart + sysInsets.left,
+                contentBaseTop,
+                contentBaseEnd + sysInsets.right,
+                contentBaseBottom
             )
             footerBar.setPadding(
                 footerBaseStart + sysInsets.left,
@@ -1090,6 +1173,7 @@ object SettingsDialogHelper {
                 notifPermSubTv.text = DemoModeHelper.str(context, R.string.ui_3c08321a)
                 notifPermSubTv.visibility = View.VISIBLE
             }
+            updateNotifHealthBanner(notifsAllowed, exactAllowed, nowIgnoringBattery)
 
             if (livePillStatusPair != null) {
                 val (liveValTv, liveSubTv) = livePillStatusPair

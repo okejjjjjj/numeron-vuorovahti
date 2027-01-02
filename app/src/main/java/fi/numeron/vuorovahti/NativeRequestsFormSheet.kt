@@ -502,99 +502,183 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             )
             val typeDialog = UiStyleHelper.createBottomSheetDialog(context, typeRoot, accentHex = accentHex)
             val (infoBg, infoBd, _) = UiStyleHelper.infoColors(context)
-            for (opt in activeState.requestTypes) {
-                val active = opt.id == selectedTypeId
-                val rowBtn = Button(context).apply {
-                    text = ShiftRequestsHelper.translateRequestTypeLabel(context, opt.label)
-                    isAllCaps = false
-                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                    setTextColor(if (active) primaryColor else secondaryColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTypeface(typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
-                    background = if (active) {
-                        UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)
-                    } else {
-                        UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = null)
+            val isWeekdaySingleDate = dateFrom.dayOfWeek.value in 1..5 &&
+                (activeState.isOneDayOnly || !dateTo.isAfter(dateFrom))
+
+            fun isWeekendOnlyType(label: String): Boolean {
+                val lower = label.lowercase()
+                return lower.contains("viikonloppu") ||
+                    lower.contains("la&su") ||
+                    lower.contains("la-su") ||
+                    lower.contains("la–su") ||
+                    lower.contains("weekend") ||
+                    lower.contains("sat&sun")
+            }
+
+            val allOpts = activeState.requestTypes
+            val filteredOpts = if (isWeekdaySingleDate) {
+                allOpts.filter { opt -> opt.id == selectedTypeId || !isWeekendOnlyType(opt.label) }
+            } else {
+                allOpts
+            }
+            val hiddenCount = (allOpts.size - filteredOpts.size).coerceAtLeast(0)
+            var showAllTypes = hiddenCount == 0
+
+            val gridHost = LinearLayout(context).apply { orientation = VERTICAL }
+            typeRoot.addView(gridHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+            fun onPickTypeOption(opt: RequestTypeOption) {
+                typeDialog.dismiss()
+                if (opt.id != selectedTypeId) {
+                    if (isDemo) {
+                        selectedTypeId = opt.id
+                        btnType.text = ShiftRequestsHelper.translateRequestTypeLabel(context, opt.label)
+                        return
                     }
-                    setPadding(dp(14), dp(11), dp(14), dp(11))
-                    setOnClickListener rowClick@{
-                        UiStyleHelper.performTickHaptic(it)
-                        typeDialog.dismiss()
-                        if (opt.id != selectedTypeId) {
-                            if (isDemo) {
-                                selectedTypeId = opt.id
-                                btnType.text = ShiftRequestsHelper.translateRequestTypeLabel(context, opt.label)
-                                return@rowClick
-                            }
-                            val preservedInfo = editInfoRef?.text?.toString().orEmpty()
-                            fun applySwitchedTypeState(targetState: RequestFormState) {
-                                val useUsFmt = targetState.dateFromText.contains("/") ||
-                                    targetState.hiddenFields["SeriesDateFrom"]?.contains("/") == true
-                                val fmtForState = if (useUsFmt) {
-                                    ShiftDomainUtils.FMT_DATE_US
-                                } else {
-                                    NativeRequestsView.FMT_DATE
-                                }
-                                val startStr = dateFrom.format(fmtForState)
-                                val endStr = if (targetState.isOneDayOnly || dateTo.isBefore(dateFrom)) {
-                                    startStr
-                                } else {
-                                    dateTo.format(fmtForState)
-                                }
-                                populateForm(
-                                    targetState.copy(
-                                        dateFromText = startStr,
-                                        dateToText = endStr,
-                                        infoText = preservedInfo
-                                    ),
-                                    minAllowedDate,
-                                    dateFrom
+                    val preservedInfo = editInfoRef?.text?.toString().orEmpty()
+                    fun applySwitchedTypeState(targetState: RequestFormState) {
+                        val useUsFmt = targetState.dateFromText.contains("/") ||
+                            targetState.hiddenFields["SeriesDateFrom"]?.contains("/") == true
+                        val fmtForState = if (useUsFmt) {
+                            ShiftDomainUtils.FMT_DATE_US
+                        } else {
+                            NativeRequestsView.FMT_DATE
+                        }
+                        val startStr = dateFrom.format(fmtForState)
+                        val endStr = if (targetState.isOneDayOnly || dateTo.isBefore(dateFrom)) {
+                            startStr
+                        } else {
+                            dateTo.format(fmtForState)
+                        }
+                        populateForm(
+                            targetState.copy(
+                                dateFromText = startStr,
+                                dateToText = endStr,
+                                infoText = preservedInfo
+                            ),
+                            minAllowedDate,
+                            dateFrom
+                        )
+                    }
+                    val cachedTypeState = NumeronRequestsApi.getMemoryCachedNewRequestFormTemplate(
+                        context = context,
+                        preselectedDate = dateFrom,
+                        preselectedTypeId = opt.id
+                    )
+                    if (cachedTypeState != null) {
+                        applySwitchedTypeState(cachedTypeState)
+                    } else {
+                        formBox.visibility = View.GONE
+                        loadingBox.visibility = View.VISIBLE
+                        activeFormJob?.cancel()
+                        activeFormJob = scope.launch {
+                            val diskCached = withContext(Dispatchers.IO) {
+                                NumeronRequestsApi.getCachedNewRequestFormTemplate(
+                                    context = context,
+                                    preselectedDate = dateFrom,
+                                    preselectedTypeId = opt.id
                                 )
                             }
-                            val cachedTypeState = NumeronRequestsApi.getMemoryCachedNewRequestFormTemplate(
+                            val reloaded = diskCached ?: NumeronRequestsApi.fetchRequestFormState(
                                 context = context,
+                                requestId = null,
                                 preselectedDate = dateFrom,
                                 preselectedTypeId = opt.id
                             )
-                            if (cachedTypeState != null) {
-                                applySwitchedTypeState(cachedTypeState)
+                            if (!dialog.isShowing) return@launch
+                            if (reloaded != null) {
+                                applySwitchedTypeState(reloaded)
                             } else {
-                                formBox.visibility = View.GONE
-                                loadingBox.visibility = View.VISIBLE
-                                activeFormJob?.cancel()
-                                activeFormJob = scope.launch {
-                                    val diskCached = withContext(Dispatchers.IO) {
-                                        NumeronRequestsApi.getCachedNewRequestFormTemplate(
-                                            context = context,
-                                            preselectedDate = dateFrom,
-                                            preselectedTypeId = opt.id
-                                        )
-                                    }
-                                    val reloaded = diskCached ?: NumeronRequestsApi.fetchRequestFormState(
-                                        context = context,
-                                        requestId = null,
-                                        preselectedDate = dateFrom,
-                                        preselectedTypeId = opt.id
-                                    )
-                                    if (!dialog.isShowing) return@launch
-                                    if (reloaded != null) {
-                                        applySwitchedTypeState(reloaded)
-                                    } else {
-                                        selectedTypeId = opt.id
-                                        btnType.text = ShiftRequestsHelper.translateRequestTypeLabel(context, opt.label)
-                                        loadingBox.visibility = View.GONE
-                                        formBox.visibility = View.VISIBLE
-                                    }
-                                }
+                                selectedTypeId = opt.id
+                                btnType.text = ShiftRequestsHelper.translateRequestTypeLabel(context, opt.label)
+                                loadingBox.visibility = View.GONE
+                                formBox.visibility = View.VISIBLE
                             }
                         }
                     }
                 }
-                typeRoot.addView(
-                    rowBtn,
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
-                )
             }
+
+            fun renderTypeGrid() {
+                gridHost.removeAllViews()
+                val visibleOpts = if (showAllTypes) allOpts else filteredOpts
+                var idx = 0
+                while (idx < visibleOpts.size) {
+                    val row = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                        isBaselineAligned = false
+                    }
+                    for (col in 0 until 2) {
+                        val opt = visibleOpts.getOrNull(idx + col)
+                        if (opt != null) {
+                            val active = opt.id == selectedTypeId
+                            val cellBtn = Button(context).apply {
+                                text = ShiftRequestsHelper.translateRequestTypeLabel(context, opt.label)
+                                isAllCaps = false
+                                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                                setTextColor(if (active) primaryColor else secondaryColor)
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                                setTypeface(typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
+                                maxLines = 2
+                                ellipsize = android.text.TextUtils.TruncateAt.END
+                                minHeight = dp(44)
+                                minimumHeight = dp(44)
+                                background = if (active) {
+                                    UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)
+                                } else {
+                                    UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = null)
+                                }
+                                setPadding(dp(12), dp(9), dp(12), dp(9))
+                                setOnClickListener {
+                                    UiStyleHelper.performTickHaptic(it)
+                                    onPickTypeOption(opt)
+                                }
+                            }
+                            row.addView(
+                                cellBtn,
+                                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                                    if (col == 0) marginEnd = dp(4) else marginStart = dp(4)
+                                }
+                            )
+                        } else {
+                            row.addView(
+                                View(context),
+                                LayoutParams(0, 1, 1f).apply { marginStart = dp(4) }
+                            )
+                        }
+                    }
+                    gridHost.addView(
+                        row,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) }
+                    )
+                    idx += 2
+                }
+                if (!showAllTypes && hiddenCount > 0) {
+                    val btnShowAll = Button(context).apply {
+                        text = DemoModeHelper.str(context, R.string.req_type_show_all_more, hiddenCount)
+                        isAllCaps = false
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        background = UiStyleHelper.rippleHairlineBg(context, altBg, 10f, strokeHex = null)
+                        minHeight = dp(36)
+                        minimumHeight = dp(36)
+                        setPadding(dp(12), dp(6), dp(12), dp(6))
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            showAllTypes = true
+                            renderTypeGrid()
+                        }
+                    }
+                    gridHost.addView(
+                        btnShowAll,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            topMargin = dp(2)
+                            bottomMargin = dp(4)
+                        }
+                    )
+                }
+            }
+            renderTypeGrid()
             typeRoot.addView(
                 UiStyleHelper.createSheetCloseButton(context, typeDialog, labelRes = R.string.ui_10cb154e),
                 LayoutParams(LayoutParams.MATCH_PARENT, dp(40))

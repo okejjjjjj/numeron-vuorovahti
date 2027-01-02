@@ -24,7 +24,8 @@ internal data class SettingsNotifTabResult(
     val exactAlarmSubTv: TextView,
     val notifPermValueTv: TextView,
     val notifPermSubTv: TextView,
-    val livePillStatusPair: Pair<TextView, TextView>?
+    val livePillStatusPair: Pair<TextView, TextView>?,
+    val updateHealthBanner: (notifAllowed: Boolean, exactAllowed: Boolean, ignoringBattery: Boolean) -> Unit
 )
 
 /**
@@ -46,6 +47,89 @@ internal object SettingsNotifTabBuilder {
     ): SettingsNotifTabResult {
         val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
         val (themeWarnBg, _, themeWarnFg) = ui.warningColors
+
+        val healthBannerCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = ui.dp(12)
+            }
+        }
+        val tvHealthTitle = TextView(context).apply {
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val tvHealthSub = TextView(context).apply {
+            textSize = 12.5f
+            setPadding(0, ui.dp(3), 0, 0)
+        }
+        var currentFixAction: (() -> Unit)? = null
+        val btnHealthFix = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.notif_health_fix_btn)
+            ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeAccent)
+            visibility = View.GONE
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                currentFixAction?.invoke()
+            }
+        }
+        healthBannerCard.addView(tvHealthTitle)
+        healthBannerCard.addView(tvHealthSub)
+        healthBannerCard.addView(
+            btnHealthFix,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = ui.dp(8) }
+        )
+        secNotif.addView(healthBannerCard)
+
+        val (posBgHex, posBdHex, posFgHex) = UiStyleHelper.positiveColors(context)
+        val posFgColor = UiStyleHelper.parseColorCached(posFgHex)
+        val warnFgColor = UiStyleHelper.parseColorCached(themeWarnFg)
+        val updateHealthBanner: (Boolean, Boolean, Boolean) -> Unit = { notifAllowed, exactAllowed, ignoringBattery ->
+            when {
+                !notifAllowed -> {
+                    healthBannerCard.background = UiStyleHelper.hairlineBg(context, themeWarnBg, 14f, themeWarnFg)
+                    tvHealthTitle.setTextColor(warnFgColor)
+                    tvHealthSub.setTextColor(warnFgColor)
+                    tvHealthTitle.text = DemoModeHelper.str(context, R.string.notif_health_warn_title)
+                    tvHealthSub.text = DemoModeHelper.str(context, R.string.notif_health_fix_notif_sub)
+                    currentFixAction = { SettingsSystemHelper.openNotificationSettings(context) }
+                    btnHealthFix.visibility = View.VISIBLE
+                }
+                !exactAllowed -> {
+                    healthBannerCard.background = UiStyleHelper.hairlineBg(context, themeWarnBg, 14f, themeWarnFg)
+                    tvHealthTitle.setTextColor(warnFgColor)
+                    tvHealthSub.setTextColor(warnFgColor)
+                    tvHealthTitle.text = DemoModeHelper.str(context, R.string.notif_health_warn_title)
+                    tvHealthSub.text = DemoModeHelper.str(context, R.string.notif_health_fix_exact_sub)
+                    currentFixAction = { SettingsSystemHelper.openExactAlarmSettings(context) }
+                    btnHealthFix.visibility = View.VISIBLE
+                }
+                !ignoringBattery -> {
+                    healthBannerCard.background = UiStyleHelper.hairlineBg(context, themeWarnBg, 14f, themeWarnFg)
+                    tvHealthTitle.setTextColor(warnFgColor)
+                    tvHealthSub.setTextColor(warnFgColor)
+                    tvHealthTitle.text = DemoModeHelper.str(context, R.string.notif_health_warn_title)
+                    tvHealthSub.text = DemoModeHelper.str(context, R.string.notif_health_fix_battery_sub)
+                    currentFixAction = { SettingsSystemHelper.openBatteryOptimizationSettings(context) }
+                    btnHealthFix.visibility = View.VISIBLE
+                }
+                else -> {
+                    healthBannerCard.background = UiStyleHelper.hairlineBg(context, posBgHex, 14f, posBdHex)
+                    tvHealthTitle.setTextColor(posFgColor)
+                    tvHealthSub.setTextColor(posFgColor)
+                    tvHealthTitle.text = DemoModeHelper.str(context, R.string.notif_health_ok_title)
+                    tvHealthSub.text = DemoModeHelper.str(context, R.string.notif_health_ok_sub)
+                    currentFixAction = null
+                    btnHealthFix.visibility = View.GONE
+                }
+            }
+        }
 
         val actionCard = ui.createSectionCard(secNotif, DemoModeHelper.str(context, R.string.ui_9de8ef69))
 
@@ -248,7 +332,8 @@ internal object SettingsNotifTabBuilder {
             exactAlarmSubTv = exactAlarmSubTv,
             notifPermValueTv = notifPermValueTv,
             notifPermSubTv = notifPermSubTv,
-            livePillStatusPair = livePillStatusPair
+            livePillStatusPair = livePillStatusPair,
+            updateHealthBanner = updateHealthBanner
         )
     }
 }

@@ -150,6 +150,7 @@
     <string name="ui_13412fb8">Request type</string>
     <string name="ui_269f1819">Select request type</string>
     <string name="ui_70843fd1">SELECT REQUEST TYPE</string>
+    <string name="req_type_show_all_more">Show all options (+%1$d)</string>
     <string name="ui_7cd482c7">All day</string>
     <string name="ui_407d153f">Start date</string>
     <string name="ui_a0858a14">Start time</string>
@@ -227,6 +228,18 @@
     <string name="ui_c31d1f3f">Home unit (separate multiple with commas)</string>
     <string name="ui_3bf6949d">e.g. E-ward, 2576</string>
     <string name="ui_9de8ef69">Reminders and notifications</string>
+    <string name="notif_health_ok_title">Reminders are working reliably</string>
+    <string name="notif_health_ok_sub">Notifications and exact alarms are allowed, and battery optimization is off.</string>
+    <string name="notif_health_warn_title">Your phone may delay or block reminders</string>
+    <string name="notif_health_fix_notif_sub">Notification permission is off — shift reminders cannot appear until enabled.</string>
+    <string name="notif_health_fix_exact_sub">Exact alarms are not allowed — your phone may delay reminders.</string>
+    <string name="notif_health_fix_battery_sub">Battery optimization is active — your phone may pause background reminders.</string>
+    <string name="notif_health_fix_btn">Fix now</string>
+    <string name="settings_widgets_card_title">HOME SCREEN WIDGETS</string>
+    <string name="settings_widgets_card_sub">Add your next shift card and quick stamp button directly to your home screen with one tap.</string>
+    <string name="settings_widget_pin_shift_btn">Add next shift widget</string>
+    <string name="settings_widget_pin_week_btn">Add 7-day week strip widget</string>
+    <string name="settings_widget_pin_unsupported">Long-press your home screen and choose Widgets → Numeron Vuorovahti to add a widget.</string>
     <string name="ui_fb1acf52">Shift stamp reminders</string>
     <string name="ui_f92cc78b">Notification before shift start and end with quick-stamp action</string>
     <string name="ui_1ec9e937">Reminder before shift</string>
@@ -923,6 +936,10 @@
     <string name="onb_step1_sub">Enter your organization identifier and login credentials. Credentials are stored encrypted only on this device.</string>
     <string name="onb_auth_backup_restored_info">Backup restored. For security, your organization, username, and password are never included in backups — enter them once now. Your settings, notes, and archives are already restored.</string>
     <string name="onb_org_hint">e.g. myorg or myorg.numeronwfm.com</string>
+    <string name="org_picker_placeholder">Select organization from list…</string>
+    <string name="org_picker_sheet_title">SELECT ORGANIZATION</string>
+    <string name="org_picker_other_title">Other organization (enter manually)</string>
+    <string name="org_picker_other_sub">Type your organization address or slug in the field below</string>
     <string name="onb_auth_incomplete_warn">Enter organization, username, and password, or tap Skip.</string>
     <string name="onb_step2_title">Background shift history</string>
     <string name="onb_step2_sub">Would you like to fetch past shifts in the background for yearly reports, statistics, and vacation estimates?</string>
@@ -995,8 +1012,8 @@
     <string name="day_note_prefix">Note: %1$s</string>
     <string name="backup_section_title">Backup (JSON)</string>
     <string name="backup_section_desc">Export or restore app settings (colors, home unit, notifications, salary &amp; tax rate history, unit merges), personal notes, period baselines, and yearly archive as a single JSON file. Passwords and login sessions are never included.</string>
-    <string name="backup_btn_export">Export backup (JSON)</string>
-    <string name="backup_btn_import">Import backup (JSON)</string>
+    <string name="backup_btn_export">Save settings to file</string>
+    <string name="backup_btn_import">Restore from file</string>
     <string name="backup_export_chooser_title">Save or share backup</string>
     <string name="backup_export_failed">Failed to export backup file.</string>
     <string name="backup_import_read_error">Could not read the selected file.</string>
@@ -1470,6 +1487,8 @@
     <string name="day_add_opt_comp">One-time compensation (€)</string>
     <string name="day_add_opt_comp_edit">Edit compensation (€)</string>
     <string name="day_add_opt_comp_sub">E.g. call-out bonus, shift swap bonus</string>
+    <string name="day_add_opt_request">Add request</string>
+    <string name="day_add_opt_request_sub">Submit a shift or leave request for this day</string>
     <string name="day_comp_dialog_title">ONE-TIME COMPENSATION</string>
     <string name="day_comp_dialog_sub">Add a euro-denominated one-time compensation for this day (e.g. call-out bonus).</string>
     <string name="day_comp_amount_label">Amount (€)</string>
